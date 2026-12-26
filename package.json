@@ -4,9 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/physics.test.ts",
+    "laps": "node tests/laps.ts",
+    "typecheck": "tsc --noEmit",
     "study": "vite studies/art-directions --port 5188",
-    "lap": "node studies/art-directions/lap.ts /tmp/saltline-map.svg",
-    "typecheck": "tsc --noEmit"
+    "lap": "node studies/art-directions/lap.ts /tmp/saltline-map.svg"
   },
   "dependencies": {
     "three": "^0.188.0"
