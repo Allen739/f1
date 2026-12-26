@@ -169,9 +169,10 @@ export class Car {
     const c = this.spec, rpm = this.engineSpeed(); this.shiftHold = Math.max(0, this.shiftHold - STEP); if (this.shift > 0) return;
     const change = (d: number) => { this.gear += d; this.shift = d > 0 ? c.shiftTime : c.shiftTime * 0.6; this.shiftHold = d > 0 ? 0.22 : 0.09; };
     if (aids.autoGears) {
-      if (this.shiftHold > 0) return; const wheelspin = Math.max(this.ratio[2], this.ratio[3]) > 1.6;
+      if (this.shiftHold > 0) return; // judged by road speed too, so locked wheels do not send it down to first
+      const road = Math.max(rpm, (this.vx / c.wheelRadius) * c.gears[this.gear] * c.driveline * 9.5493 * 0.98); const wheelspin = Math.max(this.ratio[2], this.ratio[3]) > 1.6;
       if (rpm > c.shiftUp && this.gear < 8 && !wheelspin) change(1);
-      else if (this.gear > 1) { const lower = (rpm * c.gears[this.gear - 1]) / c.gears[this.gear]; if (lower < (input.brake > 0.1 ? 11200 : 9800)) change(-1); }
+      else if (this.gear > 1) { const lower = (road * c.gears[this.gear - 1]) / c.gears[this.gear]; if (lower < (input.brake > 0.1 ? 11200 : 9800)) change(-1); }
     } else {
       if (input.gearUp && this.gear < 8) change(1);
       else if (input.gearDown && this.gear > 1 && (rpm * c.gears[this.gear - 1]) / c.gears[this.gear] < c.redline + 300) change(-1);

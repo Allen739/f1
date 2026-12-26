@@ -34,5 +34,5 @@ export class Hud {
     this.dot(this.you, p.pose.x, p.pose.y); this.spar.style.display = s.sparOn ? '' : 'none'; if (s.sparOn) this.dot(this.spar, s.spar.pose.x, s.spar.pose.y); this.tow.classList.toggle('on', p.wake > 0.18); this.tyres.forEach((e, i) => { const h = p.temp[i], c = p.rho[i] > 1.35 ? 'slip' : h > 0.95 ? 'hot' : h > 0.72 ? 'warm' : ''; if (e.className !== c) e.className = c; });
   }
   meter(text: string) { this.t.meter.set(text); }
-  toast(n: News | { kind: 'info'; text: string; good?: boolean }) { const e = el(`toast ${n.kind}${n.good ? ' good' : ''}`, `<span></span>`); e.firstElementChild!.textContent = n.kind === 'lap' ? `${n.good ? 'Best lap' : 'Lap'} ${n.text}` : n.text; this.toastBox.append(e); while (this.toastBox.children.length > 3) this.toastBox.firstElementChild!.remove(); setTimeout(() => e.remove(), n.kind === 'lap' ? 3600 : 1700); }
+  toast(n: News | { kind: 'info'; text: string; good?: boolean }) { const e = el(`toast say-${n.kind}${n.good ? ' good' : ''}`, `<span></span>`); e.firstElementChild!.textContent = n.kind === 'lap' ? `${n.good ? 'Best lap' : 'Lap'} ${n.text}` : n.text; this.toastBox.append(e); while (this.toastBox.children.length > 3) this.toastBox.firstElementChild!.remove(); setTimeout(() => e.remove(), n.kind === 'lap' ? 3600 : 1700); }
 }

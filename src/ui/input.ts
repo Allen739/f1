@@ -13,7 +13,7 @@ export class Input {
   private down = new Set<string>(); private taps = new Set<string>(); private padWas: boolean[] = []; private readonly on: (a: Action) => void; private lastRumble = 0; private pad: Gamepad | null = null;
   constructor(on: (a: Action) => void) {
     this.on = on;
-    addEventListener('keydown', (e) => { if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey || e.altKey) return; const k = KEYS[e.code], a = ACTIONS[e.code]; if (!k && !a) return; e.preventDefault(); if (e.repeat) return; this.device = 'keys'; if (k) { this.down.add(k); this.taps.add(k); } if (a) on(a); });
+    addEventListener('keydown', (e) => { if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey || e.altKey) return; const k = KEYS[e.code], a = ACTIONS[e.code]; if (!k && !a) return; if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLButtonElement) return; /* a focused menu button keeps its own keys */ e.preventDefault(); if (e.repeat) return; this.device = 'keys'; if (k) { this.down.add(k); this.taps.add(k); } if (a) on(a); });
     addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.down.delete(k); }); addEventListener('blur', () => { this.down.clear(); this.on('pause'); });
   }
   /** Once per drawn frame: read the gamepad, which browsers only update between frames. */

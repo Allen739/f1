@@ -7,10 +7,11 @@ import { makeInk, type Ink } from './ink.ts';
 import { makeLetters } from './lettering.ts';
 import { MOODS } from './palette.ts';
 import { ROLE } from './roles.ts';
+import { Sectors } from './sectors.ts';
 import { look, makeSurfaces, setMood } from './surfaces.ts';
 
 /** What the renderer needs to know about one car, already blended between physics steps. World axes: x east, y up, z south. */
-export type CarView = { x: number; y: number; z: number; heading: number; pitch: number; roll: number; steer: number; spin: ArrayLike<number>; lift: ArrayLike<number>; team: number; light: number };
+export type CarView = { x: number; y: number; z: number; heading: number; pitch: number; roll: number; steer: number; spin: ArrayLike<number>; lift: ArrayLike<number>; team: number; light: number; /** 0 solid, 1 fully broken up into dots */ ghost: number };
 export type Quality = { name: string; scale: number; shadow: number; crowd: number };
 export const QUALITY: Record<string, Quality> = {
   low: { name: 'Low', scale: 0.7, shadow: 1024, crowd: 0.4 }, medium: { name: 'Medium', scale: 0.85, shadow: 2048, crowd: 0.7 }, high: { name: 'High', scale: 1, shadow: 3072, crowd: 1 },
@@ -24,6 +25,7 @@ export class Stage {
   private sunCam = new THREE.OrthographicCamera(-REGION / 2, REGION / 2, REGION / 2, -REGION / 2, 0, 420); private carCam = new THREE.OrthographicCamera(-CAR_REGION / 2, CAR_REGION / 2, CAR_REGION / 2, -CAR_REGION / 2, 0, 120);
   private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
   private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 24), 24); private carGeo!: THREE.InstancedBufferGeometry; private crowd: THREE.Mesh[] = [];
+  private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; readonly materials!: Record<string, THREE.NodeMaterial>; sunlight!: ReturnType<typeof makeSurfaces>['sunlight'];
 
   constructor(canvas: HTMLCanvasElement, forceWebGL = false) {
@@ -43,9 +45,10 @@ export class Stage {
     this.sunMap = this.depthTarget(quality.shadow); this.carMap = this.depthTarget(1024); look.texel.value = 1 / quality.shadow; look.carTexel.value = 1 / 1024;
     const { materials: mats, sunlight } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters: makeLetters() }); (this as { materials: typeof mats }).materials = mats; this.sunlight = sunlight;
     progress('Building Port Maren', 0.15); await breathe(); const city = buildCity(circuit);
-    for (const { layer, geometry } of [...city.near, ...city.far]) {
-      const m = new THREE.Mesh(geometry, mats[layer]); this.still(m); this.scene.add(m);
-      if (layer !== 'road' && geometry.boundingSphere!.radius < 700) { const s = new THREE.Mesh(geometry, mats.shadow); this.still(s); this.casters.add(s); }
+    const layers = new Map<string, THREE.BufferGeometry[]>(); for (const { layer, geometry } of [...city.near, ...city.far]) { if (!layers.has(layer)) layers.set(layer, []); layers.get(layer)!.push(geometry); }
+    for (const [layer, parts] of layers) {
+      const m = new Sectors(Sectors.join(parts), mats[layer]); this.still(m); this.scene.add(m); this.seen.push(m);
+      const solid = parts.filter((g) => g.boundingSphere!.radius < 700); if (layer !== 'road' && solid.length) { const c = new Sectors(solid.length === parts.length ? m.joined : Sectors.join(solid), mats.shadow); this.still(c); this.casters.add(c); this.lit.push(c); }
     }
     this.addCrowd(city.fans); this.addCars(); this.addBackdrop();
     this.target = new THREE.RenderTarget(16, 16, { count: 2, depthBuffer: true, samples: 0, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type: THREE.UnsignedByteType }); this.target.textures[0].name = 'output'; this.target.textures[1].name = 'ink'; this.target.textures.forEach((t) => (t.colorSpace = THREE.NoColorSpace));
@@ -54,8 +57,8 @@ export class Stage {
   /** Build every shader before the lights go out, so nothing hitches mid-corner. Everything is made visible once. */
   async warm(progress: (label: string, share: number) => void) {
     const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = []; this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
-    progress('Mixing ink', 0.6); this.renderer.setRenderTarget(this.target); await this.renderer.compileAsync(this.scene, this.camera); progress('Drying ink', 0.85); await new Promise((r) => setTimeout(r));
-    this.centre.set(1e9, 0, 0); this.render(new THREE.Vector3(), new THREE.Vector3(1, 0, 0)); hidden.forEach((o) => (o.visible = false)); culled.forEach((o) => (o.frustumCulled = true)); this.refreshShadows();
+    progress('Mixing ink', 0.6); this.everything = true; for (const m of [...this.seen, ...this.lit]) m.all(); this.renderer.setRenderTarget(this.target); await this.renderer.compileAsync(this.scene, this.camera); progress('Drying ink', 0.85); await new Promise((r) => setTimeout(r));
+    this.centre.set(1e9, 0, 0); this.render(new THREE.Vector3(), new THREE.Vector3(1, 0, 0)); hidden.forEach((o) => (o.visible = false)); culled.forEach((o) => (o.frustumCulled = true)); this.everything = false; this.refreshShadows();
   }
   private still(o: THREE.Object3D) { o.matrixAutoUpdate = false; o.updateMatrix(); o.matrixWorld.copy(o.matrix); }
 
@@ -89,7 +92,7 @@ export class Stage {
     cars.forEach((c, i) => { // columns of the rotation: right, up, back; the model looks down -z
       const ch = Math.cos(c.heading), sh = Math.sin(c.heading), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), cr = Math.cos(c.roll), sr = Math.sin(c.roll);
       const F = [ch * cp, sp, -sh * cp], R0 = [sh, 0, ch], U0 = [-ch * sp, cp, sh * sp], Rt = R0.map((v, k) => v * cr - U0[k] * sr), U = R0.map((v, k) => v * sr + U0[k] * cr), P = [c.x, c.y, c.z];
-      const o = i * 24, A = this.carData.array; for (let k = 0; k < 3; k++) { A[o + k * 4] = Rt[k]; A[o + k * 4 + 1] = U[k]; A[o + k * 4 + 2] = -F[k]; A[o + k * 4 + 3] = P[k]; } for (let k = 0; k < 4; k++) { A[o + 12 + k] = c.spin[k]; A[o + 16 + k] = c.lift[k]; } A[o + 20] = c.steer; A[o + 21] = c.team; A[o + 22] = c.light; A[o + 23] = c.steer * 3.4;
+      const o = i * 24, A = this.carData.array; for (let k = 0; k < 3; k++) { A[o + k * 4] = Rt[k]; A[o + k * 4 + 1] = U[k]; A[o + k * 4 + 2] = -F[k]; A[o + k * 4 + 3] = P[k]; } for (let k = 0; k < 4; k++) { A[o + 12 + k] = c.spin[k]; A[o + 16 + k] = c.lift[k]; } A[o + 20] = c.steer; A[o + 21] = c.team; A[o + 22] = Math.min(1.9, c.light) + 2 * Math.round(c.ghost * 8); A[o + 23] = c.steer * 3.4;
     });
     this.carData.needsUpdate = true; this.carGeo.instanceCount = cars.length;
   }
@@ -101,13 +104,16 @@ export class Stage {
     out.set(r.x / size, r.y / size, r.z / size, 0.5 - c.dot(r) / size, -u.x / size, -u.y / size, -u.z / size, 0.5 + c.dot(u) / size, f.x / depth, f.y / depth, f.z / depth, -c.dot(f) / depth, 0, 0, 0, 1);
   }
 
+  private choose(list: Sectors[], cam: THREE.Camera) { this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); for (const m of list) if (this.everything) m.all(); else m.aim(this.frustum, cam.position); }
+  private everything = false;
+
   render(focus: THREE.Vector3, ahead: THREE.Vector3) {
     const r = this.renderer; r.info.reset(); this.camera.updateMatrixWorld(true);
     // still scenery only needs a new shadow map when the car has moved on; the cars get their own small one every frame
     const want = focus.clone().addScaledVector(ahead, 56);
-    if (want.distanceTo(this.centre) > 20) { this.centre.copy(want); this.aim(this.sunCam, REGION, this.quality.shadow, want, 210, look.shadowM.value); r.setRenderTarget(this.sunMap); r.clear(); r.render(this.casters, this.sunCam); this.stats.shadowDraws++; }
+    if (want.distanceTo(this.centre) > 20) { this.centre.copy(want); this.aim(this.sunCam, REGION, this.quality.shadow, want, 210, look.shadowM.value); this.choose(this.lit, this.sunCam); r.setRenderTarget(this.sunMap); r.clear(); r.render(this.casters, this.sunCam); this.stats.shadowDraws++; }
     this.aim(this.carCam, CAR_REGION, 1024, focus.clone().addScaledVector(ahead, 10), 60, this.carM); this.fitCars(); r.setRenderTarget(this.carMap); r.clear(); r.render(this.carCasters, this.carCam);
-    r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
+    this.choose(this.seen, this.camera); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
   }
   /** The car map sees the same light, so its coordinates are the scenery map's scaled and moved. */
   private fitCars() { const a = look.shadowM.value.elements, b = this.carM.elements, k = REGION / CAR_REGION, z = this.sunCam.far / this.carCam.far; look.carFit.value.set(k, b[12] - a[12] * k, b[13] - a[13] * k, 0); look.carFitZ.value.set(z, b[14] - a[14] * z); }

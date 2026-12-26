@@ -3,6 +3,7 @@ import { clamp, ease, lerp, lerpAngle, smooth, wrapAngle } from '../core/maths.t
 import type { Car, Pose } from '../physics/car.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { makeContact, probe } from '../track/surface.ts';
+import { holds, placeCameras, type Post } from './director.ts';
 
 export type View = 'chase' | 'cockpit' | 'tv'; export const VIEWS: View[] = ['chase', 'cockpit', 'tv'];
 const noise = (t: number, k: number) => Math.sin(t * 31.7 + k * 7.1) * 0.5 + Math.sin(t * 53.3 + k * 3.7) * 0.3 + Math.sin(t * 17.9 + k * 11.3) * 0.2;
@@ -10,11 +11,8 @@ const noise = (t: number, k: number) => Math.sin(t * 31.7 + k * 7.1) * 0.5 + Mat
 /** Where the camera stands and what it does with speed. World axes: x east, y up, z south. */
 export class CameraRig {
   view: View = 'chase'; private yaw = 0; private back = 6; private side = 0; private tilt = 0; private bump = 0; private ready = false; private post = -1; private zoom = 40; private c = makeContact(); private look = new THREE.Vector3(); private g = { x: 0, y: 0 };
-  readonly posts: { s: number; pos: THREE.Vector3 }[] = []; private readonly circuit: Circuit;
-  constructor(circuit: Circuit) {
-    this.circuit = circuit;
-    for (let s = 60; s < circuit.length - 40; s += 135) { const i = Math.round(s / circuit.step) % circuit.n; let turn = 0; for (let j = -20; j < 20; j++) turn += circuit.k[(i + j + circuit.n) % circuit.n]; const side = turn > 0.01 ? -1 : turn < -0.01 ? 1 : this.posts.length % 2 ? 1 : -1, low = !!circuit.tunnel[i], p = circuit.point(s, side * (low ? 8.3 : 8.6)); this.posts.push({ s, pos: new THREE.Vector3(p.x, p.h + (low ? 3.2 : [2.1, 5.2, 1.3][this.posts.length % 3]), -p.y) }); }
-  }
+  readonly posts: Post[]; private readonly circuit: Circuit;
+  constructor(circuit: Circuit) { this.circuit = circuit; this.posts = placeCameras(circuit); }
   cut() { this.ready = false; this.post = -1; }
   kick(amount: number) { this.bump = Math.min(1.4, this.bump + amount); }
 
@@ -34,9 +32,10 @@ export class CameraRig {
       const turn = P.heading + (lookBack ? Math.PI : clamp(P.steer * 0.55 + slipAngle * 0.4, -0.35, 0.35)); this.yaw = this.ready ? lerpAngle(this.yaw, turn, 1 - Math.exp(-dt * 14)) : turn; const pitch = P.pitch * 0.85 - 0.03 + clamp(this.g.x, -5, 3) * 0.006; this.look.set(x + Math.cos(this.yaw), P.h + u + Math.sin(pitch), -(y + Math.sin(this.yaw)));
       cam.up.set(0, 1, 0); cam.lookAt(this.look); cam.rotateZ(P.roll * 0.7 - this.g.y * 0.005 + sx * 0.004); fov = lerp(66, 78, fast);
     } else {
-      const L = this.circuit.length, s = car.centre.s, near = (q: number) => { let d = this.posts[q].s - s; d -= Math.round(d / L) * L; return d; };
-      if (this.post < 0 || near(this.post) < -48 || near(this.post) > 190) { let best = 1e9; this.posts.forEach((_, i) => { const d = near(i); if (d > 25 && d < best) { best = d; this.post = i; } }); this.ready = false; }
-      const p = this.posts[this.post].pos; cam.position.copy(p); const to = new THREE.Vector3(P.x, P.h + 0.55, -P.y); if (!this.ready) this.look.copy(to); this.look.lerp(to, 1 - Math.exp(-dt * 16)); cam.up.set(0, 1, 0); cam.lookAt(this.look); const want = clamp((2 * Math.atan(5.2 / Math.max(8, p.distanceTo(to))) * 180) / Math.PI, 9, 52); this.zoom = this.ready ? ease(this.zoom, want, 5, dt) : want; fov = this.zoom;
+      const L = this.circuit.length, s = car.centre.s;
+      if (this.post < 0 || holds(this.posts[this.post], s, L) < 0) { let best = -1e9; this.posts.forEach((q, i) => { const h = holds(q, s, L); if (h > best) { best = h; this.post = i; } }); this.ready = false; }
+      const p = this.posts[this.post].pos; cam.position.copy(p); const to = new THREE.Vector3(P.x, P.h + 0.55, -P.y); if (!this.ready) this.look.copy(to); this.look.lerp(to, 1 - Math.exp(-dt * (14 + 700 / Math.max(4, p.distanceTo(to))))); // quick hands when the car goes by close
+      cam.up.set(0, 1, 0); cam.lookAt(this.look); const want = clamp((2 * Math.atan(4.7 / Math.max(8, p.distanceTo(to))) * 180) / Math.PI, 2.6, 52); this.zoom = this.ready ? ease(this.zoom, want, 5, dt) : want; fov = this.zoom;
     }
     this.ready = true; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }

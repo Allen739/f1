@@ -8,6 +8,7 @@ export class Menu {
     this.root.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-a]'); if (b) { this.act(b.dataset.a!); (document.activeElement as HTMLElement)?.blur?.(); } });
   }
   get open() { return this.mode !== 'off'; }
+  get paused() { return this.mode === 'pause'; }
   progress(label: string, share: number) { this.root.innerHTML = `<div class="panel small"><h1>SALTLINE</h1><p class="load"><span style="transform:scaleX(${share})"></span></p><p>${esc(label)}</p></div>`; }
   fail(message: string) { this.root.innerHTML = `<div class="panel small"><h1>SALTLINE</h1><p><b>The game could not start.</b></p><p>${esc(message)}</p></div>`; }
   show(mode: 'title' | 'pause', s: MenuState) {

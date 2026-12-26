@@ -45,13 +45,16 @@ function groundH(x: number, y: number) {
   const g = new Builder(130), farG = new Builder(), r = rng(7), fans: Fan[] = [];
   const P = (i: number, off: number, up = 0): V3 => { const p = S[((i % NS) + NS) % NS]; return [p.x - p.ty * off, p.h + up, -(p.y + p.tx * off)]; }; // off > 0 = left of travel
 
+  /** Lowest the ground may be here to clear the tunnel below it. */
+  const tunnelRoof = (x: number, y: number) => { let d = 1e9, at = S[0]; for (const p of S) { const q = Math.hypot(p.x - x, p.y - y); if (q < d) { d = q; at = p; } } return at.tunnel && d < 17 ? at.h + 6.4 : -1e9; };
   // ---- ground
   const step = 10;
   const H = new Map<string, number>(), hh = (i: number, j: number) => { const k = i + ',' + j; let v = H.get(k); if (v === undefined) { v = groundH(i * step, j * step - 6); H.set(k, v); } return v; };
   const nn = (i: number, j: number): V3 => { const dx = hh(i + 1, j) - hh(i - 1, j), dy = hh(i, j + 1) - hh(i, j - 1), l = Math.hypot(dx, dy, 2 * step); return [-dx / l, (2 * step) / l, dy / l]; };
   for (let i = -92; i < 92; i++) for (let j = -14; j < 74; j++) {
-    const a = hh(i, j), b = hh(i + 1, j), c = hh(i + 1, j + 1), d = hh(i, j + 1); if (Math.max(a, b, c, d) < -6) continue;
-    const X = i * step, Y = j * step - 6, slope = Math.max(a, b, c, d) - Math.min(a, b, c, d);
+    let a = hh(i, j), b = hh(i + 1, j), c = hh(i + 1, j + 1), d = hh(i, j + 1); if (Math.max(a, b, c, d) < -6) continue;
+    const X = i * step, Y = j * step - 6, roof = tunnelRoof(X + step / 2, Y + step / 2); a = Math.max(a, roof); b = Math.max(b, roof); c = Math.max(c, roof); d = Math.max(d, roof); // the hill goes over the tunnel, not through it
+    const slope = Math.max(a, b, c, d) - Math.min(a, b, c, d);
     if (i * step >= -240 && Y < -8) continue; // quay edge is built separately
     const urban = Y < 330 && X > -250, role = slope > 7 ? R.STONE : urban ? R.QUAY : Y > 300 || X < -260 ? R.GRASS : R.QUAY;
 g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step], role, {}, [nn(i, j), nn(i + 1, j), nn(i + 1, j + 1), nn(i, j + 1)]);

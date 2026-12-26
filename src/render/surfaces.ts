@@ -62,7 +62,7 @@ export function makeSurfaces(maps: Maps) {
     const flat = dot(n3, look.sun), sh = varying(look.shadowM.mul(vec4(pos.add(n3.mul(select(flat.greaterThan(0), float(0.12), float(-0.12)))), 1)).xyz), r255 = tag.x.mul(255);
     const far = is(FLAG.FAR), clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(pos, 1)).toVar(), v = varying(vec3(select(nrm.w.lessThan(0.6), float(-1), flat), dot(n3, INK_DIR).mul(0.48), select(far, float(BACKDROP), clip.w)));
     const obj = FLAT(vec4(fract(r255.mul(0.3819).add(seed.mul(9.7))), fract(r255.mul(0.7548).add(seed.mul(4.3))), select(is(FLAG.GLOW).or(far), float(1), float(0)), seed));
-    m.vertexNode = clip;
+    m.vertexNode = clip; ownVertex(m);
     m.fragmentNode = two(() => {
       const col = base.toVar(), pat = float(0).toVar(), dist = v.z, face = faceDirection;
       if (kind === 'facade') {
@@ -99,21 +99,22 @@ export function makeSurfaces(maps: Maps) {
     const vNormal = T.varyingProperty('vec3', 'vCarN'), C = row(5), W = T.varyingProperty('vec3', 'vCarW');
     const team = C.y, r0 = byte(tag.x), r1 = byte(tag.y), shift = (r: N) => select(r.greaterThanEqual(int(ROLE.CAR0)), r.add(team.mul(3).add(0.5).toInt()), r), a = shift(r0), b = shift(r1), part = tag.w.mul(255);
     const L = FLAT(look.pal.element(a)), L2 = FLAT(look.pal.element(b));
-    const vsh = T.varyingProperty('vec3', 'vCarSh'), info = FLAT(vec4(part, tag.z, team, C.z)), role = FLAT(a.toFloat());
+    const vsh = T.varyingProperty('vec3', 'vCarSh'), info = FLAT(vec4(part, tag.z, team, C.z.mod(2))), ghost = FLAT(floor(C.z.mul(0.5)).div(8)), role = FLAT(a.toFloat());
     car.vertexNode = Fn(() => { const w = both().toVar(); W.assign(w); const n = normalize(vNormal), s = n.mul(select(dot(n, look.sun).greaterThan(0), float(0.045), float(-0.045))); vsh.assign(look.shadowM.mul(vec4(w.add(s), 1)).xyz); return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(w, 1)); })();
     car.fragmentNode = two(() => {
+      const cell = fract(vec2(T.screenCoordinate.x.add(T.screenCoordinate.y), T.screenCoordinate.x.sub(T.screenCoordinate.y)).div(look.px.mul(9))).sub(0.5); T.Discard(ghost.greaterThan(0.05).and(length(cell).greaterThan(mix(float(0.72), float(0.27), ghost)))); // a car you may drive through breaks up into printer's dots
       const view = cameraPosition.sub(W), dist = length(view).toVar(), V = view.div(dist), n = normalize(vNormal).toVar(); n.assign(n.mul(select(dot(n, V).lessThan(0), float(-1), float(1))));
       const l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5), q = uv.toVarying();
-      const cell = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt())), t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(cell.add(1).sub(q.y).div(16)))).r, w = fwidth(t0).mul(0.6).add(0.02), ink = smoothstep(float(0.5).sub(w), w.add(0.5), t0);
+      const glyph = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt())), t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(glyph.add(1).sub(q.y).div(16)))).r, w = fwidth(t0).mul(0.6).add(0.02), ink = smoothstep(float(0.5).sub(w), w.add(0.5), t0);
       T.Discard(isNum.and(ink.lessThan(0.5))); l.assign(mix(l, L2, ink.mul(select(isSp, float(1), float(0)))));
       const sh = sunlight(vsh), lit = min(smoothstep(0.1, 0.16, dot(n, look.sun)), sh).mul(look.sunOn), col = l.mul(mix(look.tint, vec3(1), lit)).toVar();
       const H = normalize(look.sun.add(V)); col.assign(mix(col, vec3(1), smoothstep(0.965, 0.97, dot(n, H)).mul(sh).mul(0.85).mul(step(31.5, role)))); // one hard highlight, on paint only
       const lamp = step(abs(info.x.sub(PART.LIGHT)), 0.5); col.assign(mix(col, mix(l.mul(look.tint), vec3(1, 0.36, 0.25), info.w), lamp));
-      return [vec4(col, 1), inkOut(fract(role.mul(0.3819).add(info.y.mul(9.7)).add(info.z.mul(0.13))), fract(role.mul(0.7548).add(info.y.mul(4.3)).add(info.z.mul(0.37))), select(isNum, float(0), dot(n, INK_DIR).mul(0.48).add(0.52)), dist)];
+      return [vec4(col, 1), inkOut(fract(role.mul(0.3819).add(info.y.mul(9.7)).add(info.z.mul(0.13))), fract(role.mul(0.7548).add(info.y.mul(4.3)).add(info.z.mul(0.37))), select(isNum.or(ghost.greaterThan(0.05)), float(0), dot(n, INK_DIR).mul(0.48).add(0.52)), dist)];
     });
   }
   const depth = (position: N) => { const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.colorWrite = false; m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(position, 1)); m.fragmentNode = vec4(1); return m; };
-  const shadow = depth(attribute('position', 'vec3')), carShadow = depth(carPosition());
+  const shadow = ownVertex(depth(attribute('position', 'vec3'))), carShadow = depth(carPosition());
 
   // ---- crowd: one small figure, thousands of instances, all movement in the vertex shader
   const crowd = new THREE.NodeMaterial(); crowd.name = 'crowd'; crowd.side = THREE.DoubleSide;
@@ -155,5 +156,7 @@ export function makeSurfaces(maps: Maps) {
   }
   return { materials: { plain: scenery('plain'), facade: scenery('facade'), sign: scenery('sign'), road: scenery('road'), flag: scenery('flag'), car, crowd, sky, sea, shadow, carShadow } as Record<string, THREE.NodeMaterial>, sunlight };
 }
+/** The city is drawn from draw lists (see Sectors) without per-object matrices, so three's own placing of batched objects is left out. */
+function ownVertex(m: THREE.NodeMaterial) { m.setupPosition = (() => positionLocal) as unknown as typeof m.setupPosition; return m; }
 export { hash2, inkOut, FLAT };
-void FLAG; void mat3; void modelWorldMatrix; void positionLocal;
+void FLAG; void mat3; void modelWorldMatrix;

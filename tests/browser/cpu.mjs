@@ -1,0 +1,6 @@
+// Processor time per frame, with and without waiting for the card, at spots round the lap: node tests/browser/cpu.mjs gl|gpu [query]
+import { open, URL_BASE } from './look.mjs';
+const [, , kind, query = ''] = process.argv, { browser, page } = await open(kind); await page.goto(URL_BASE + '?fixed&' + query); await page.waitForFunction(() => window.saltline?.state.loadMs > 0, null, { timeout: 50000 }); await page.keyboard.press('Enter');
+console.log(kind, query, await page.evaluate(async () => { const g = window.saltline; g.state.auto = true; g.skip(4); const out = []; let t = 4;
+  for (const [name, at] of [['quay', 5], ['tunnel', 15], ['hairpin', 25], ['old town', 33], ['square', 45], ['terraces', 53], ['market', 64], ['grandstand', 76]]) { g.skip(at - t); t = at + 0.67; await g.finish(); const N = 40; let js = 0; const a = performance.now(); for (let i = 0; i < N; i++) { const b = performance.now(); g.frame(1 / 60); js += performance.now() - b; if (i % 4 === 3) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); } await g.finish(); out.push(`${name} ${((performance.now() - a) / N).toFixed(1)}/${(js / N).toFixed(1)} (${g.summary().draws})`); }
+  return 'ms a frame / of it script (draws): ' + out.join(', '); })); await browser.close();
