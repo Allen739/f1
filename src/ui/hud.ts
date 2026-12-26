@@ -3,11 +3,12 @@ import type { Circuit } from '../track/circuit.ts';
 
 const el = (cls: string, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
 /** Text that only touches the page when it changes. */
+class Bar { private last = -1; private readonly e: HTMLElement; private readonly axis: string; constructor(e: HTMLElement, axis: 'X' | 'Y') { this.e = e; this.axis = axis; } set(v: number) { const q = Math.round(v * 100) / 100; if (q !== this.last) { this.last = q; this.e.style.transform = `scale${this.axis}(${q})`; } } }
 class Txt { private last = ''; private readonly e: HTMLElement; constructor(e: HTMLElement) { this.e = e; } set(v: string) { if (v !== this.last) { this.last = v; this.e.textContent = v; } } }
 
 export class Hud {
   readonly root = el('hud'); private t: Record<string, Txt> = {}; private q = (s: string) => this.root.querySelector(s) as HTMLElement; private map: { x: (v: number) => number; y: (v: number) => number };
-  private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private inputs: HTMLElement[]; private revClass = ''; private slow = 0; private lampsOn = -1;
+  private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private bars: Bar[]; private beat = 0; private revClass = ''; private slow = 0; private lampsOn = -1;
 
   constructor(circuit: Circuit, parent: HTMLElement) {
     const xs = [...circuit.x], ys = [...circuit.y], x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), S = 300 / (x1 - x0), X = (v: number) => (v - x0) * S + 10, Y = (v: number) => (y1 - v) * S + 10, H = (y1 - y0) * S + 20; this.map = { x: X, y: Y };
@@ -18,15 +19,16 @@ export class Hud {
       <div class="bl box"><svg viewBox="0 0 320 ${H.toFixed(0)}"><path d="${d}Z" class="edge"/><path d="${d}Z" class="road"/><path d="M${sx} ${sy - 8}V${sy + 8}" class="line"/></svg><div class="dot spar"></div><div class="dot you"></div></div>
       <div class="br"><div class="tyres">${'<i></i>'.repeat(4)}</div><div class="pedals"><i class="th"></i><i class="bk"></i></div><div class="box dash"><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="revs"><i></i></div></div></div>
       <div class="lights">${'<i></i>'.repeat(5)}</div><div class="toasts" aria-live="polite"></div><div class="tow">SLIPSTREAM</div><div class="meter" data-t="meter"></div>`;
-    this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e))); this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = [...this.root.querySelectorAll<HTMLElement>('.lights i')]; this.tyres = [...this.root.querySelectorAll<HTMLElement>('.tyres i')]; this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.inputs = [this.q('.th'), this.q('.bk')];
+    this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e))); this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = [...this.root.querySelectorAll<HTMLElement>('.lights i')]; this.tyres = [...this.root.querySelectorAll<HTMLElement>('.tyres i')]; this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.bars = [new Bar(this.q('.th'), 'Y'), new Bar(this.q('.bk'), 'Y'), new Bar(this.rev, 'X')];
     parent.append(this.root); this.mapH = H;
   }
   private mapH: number;
   private dot(e: HTMLElement, x: number, y: number) { e.style.transform = `translate(${((this.map.x(x) / 320) * 100).toFixed(1)}cqw, ${((this.map.y(y) / this.mapH) * 100).toFixed(1)}cqh)`; }
 
   update(s: Session, throttle: number, brake: number, dt: number) {
-    const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.rev.style.transform = `scaleX(${rev.toFixed(3)})`; const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
-    this.t.kmh.set(String(Math.round(p.kmh))); this.t.gear.set(s.phase === 'grid' ? 'N' : String(p.gear)); this.t.clock.set(formatTime(s.lapTime)); this.inputs[0].style.transform = `scaleY(${throttle.toFixed(2)})`; this.inputs[1].style.transform = `scaleY(${brake.toFixed(2)})`;
+    const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.bars[2].set(rev); this.bars[0].set(throttle); this.bars[1].set(brake); const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
+    // numbers take turns, one a frame: nobody can read them faster, and drawing text is the dear part
+    this.beat = (this.beat + 1) % 3; if (this.beat === 0) this.t.clock.set(formatTime(s.lapTime)); else if (this.beat === 1) this.t.kmh.set(String(Math.round(p.kmh))); else this.t.gear.set(s.phase === 'grid' ? 'N' : String(p.gear));
     if (this.lampsOn !== s.lights) { this.lampsOn = s.lights; this.lamps.forEach((l, i) => l.classList.toggle('on', i < s.lights)); this.root.classList.toggle('grid', s.phase === 'grid'); }
     this.slow += dt; if (this.slow < 0.09) return; this.slow = 0; // the rest changes slowly enough to update ten times a second
     this.root.classList.toggle('grid', s.phase === 'grid'); this.t.lap.set(String(s.lap + 1)); this.t.best.set(s.best ? formatTime(s.best.time) : '–:––.–––'); const last = s.laps.at(-1); this.t.last.set(last ? formatTime(last.time) : '–:––.–––');

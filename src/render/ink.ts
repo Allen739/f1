@@ -15,15 +15,21 @@ export function makeInk(colour: THREE.Texture, id: THREE.Texture): Ink {
   const rayA = uniform(new THREE.Vector4()) as N, rayB = uniform(new THREE.Vector2()) as N; // view direction across the screen, flattened to the ground plane
   m.fragmentNode = Fn(() => {
     const uv = screenUV, px4 = at(colour, uv).toVar(), c = px4.rgb.toVar(), mid = at(id, uv).toVar(), dist = exp2(mid.a.mul(12)).toVar(), seen = dist.mul(lens).toVar(), t = texel.mul(mix(float(1.3), float(0.8), smoothstep(10, 70, seen))).mul(px);
-    // shade is hatched with ink, then haze settles in steps
-    const h0 = abs(fract(screenCoordinate.x.add(screenCoordinate.y).div(px.mul(8.5))).sub(0.5)); c.assign(mix(c, look.ink, smoothstep(0.18, 0.08, h0).mul(float(1).sub(px4.a)).mul(smoothstep(170, 60, seen)).mul(0.2)));
-    const ray = rayA.xy.add(rayA.zw.mul(uv.x)).add(rayB.mul(uv.y)), az = dot(ray, look.disc.xz).mul(inverseSqrt(dot(ray, ray))), haze = floor(float(1).sub(exp2(dist.div(look.fogD).mul(-1.4427))).mul(8).add(0.5)).mul(0.1125); c.assign(mix(c, mix(look.fog1, look.fog0, smoothstep(-0.2, 0.95, az)), haze.mul(step(dist, 4000))));
-    const tapAt = (x: number, y: number) => at(id, uv.add(t.mul(vec2(x, y)))).toVar(), pairs = [[1, 0], [0, 1], [0.707, 0.707], [0.707, -0.707]].map(([x, y]) => [tapAt(x, y), tapAt(-x, -y)]);
-    let near: N = mid.a, bare: N = mid.b, who: N = vec4(0), bend: N = vec4(0); const D = pairs.map(([a, b]) => { near = min(near, min(a.a, b.a)); bare = min(bare, min(a.z, b.z)); return abs(a.xyz.sub(b.xyz)).toVar(); });
-    who = vec4(...D.map((d) => d.x.add(d.y))); bend = vec4(D[0].z, D[1].z, D[2].z, D[3].z); const some = vec4(0.25), sum = (v: N) => dot(v, some);
-    const d0 = exp2(near.mul(12)).toVar(), d = d0.mul(lens).toVar(), line = max(smoothstep(0.12, 0.62, sum(clamp(who.sub(0.03).mul(8), 0, 1))), smoothstep(0.12, 0.62, sum(clamp(bend.sub(0.045).mul(13), 0, 1))).mul(smoothstep(80, 22, d)).mul(0.9)).mul(step(0.012, bare));
-    const fade = select(d0.greaterThan(4000), float(0.65), mix(float(1), float(0.4), smoothstep(16, 80, d)).mul(mix(float(1), float(0.5), smoothstep(80, 600, d)))), ink = mix(look.ink, look.fog1.mul(0.62), smoothstep(120, 1200, d0).mul(0.6));
-    c.assign(mix(c, ink, line.mul(fade)));
+    // shade is hatched with ink, then haze settles in steps; sunlit ground needs no hatching, and near things and the sky no haze
+    If(px4.a.lessThan(0.99).and(seen.lessThan(170)), () => { const h0 = abs(fract(screenCoordinate.x.add(screenCoordinate.y).div(px.mul(8.5))).sub(0.5)); c.assign(mix(c, look.ink, smoothstep(0.18, 0.08, h0).mul(float(1).sub(px4.a)).mul(smoothstep(170, 60, seen)).mul(0.2))); });
+    If(dist.greaterThan(look.fogD.mul(0.0645)).and(dist.lessThan(4000)), () => {
+      const ray = rayA.xy.add(rayA.zw.mul(uv.x)).add(rayB.mul(uv.y)), az = dot(ray, look.disc.xz).mul(inverseSqrt(dot(ray, ray))), haze = floor(float(1).sub(exp2(dist.div(look.fogD).mul(-1.4427))).mul(8).add(0.5)).mul(0.1125); c.assign(mix(c, mix(look.fog1, look.fog0, smoothstep(-0.2, 0.95, az)), haze));
+    });
+    // four neighbours first; only where they disagree is there a line to shape, and only there are the other four worth reading
+    const tapAt = (x: number, y: number) => texture(id, uv.add(t.mul(vec2(x, y))), float(0)).toVar(), l = tapAt(-1, 0), r = tapAt(1, 0), u = tapAt(0, -1), w = tapAt(0, 1), d0 = abs(r.xyz.sub(l.xyz)).toVar(), d1 = abs(w.xyz.sub(u.xyz)).toVar();
+    If(max(d0.x.add(d0.y), d1.x.add(d1.y)).greaterThan(0.03).or(max(d0.z, d1.z).greaterThan(0.045)), () => {
+      const p = tapAt(0.707, 0.707), q = tapAt(-0.707, -0.707), m2 = tapAt(0.707, -0.707), n = tapAt(-0.707, 0.707), d2 = abs(p.xyz.sub(q.xyz)).toVar(), d3 = abs(m2.xyz.sub(n.xyz)).toVar(), some = vec4(0.25);
+      const near = min(min(min(l.a, r.a), min(u.a, w.a)), min(min(p.a, q.a), min(min(m2.a, n.a), mid.a))), bare = min(min(min(l.z, r.z), min(u.z, w.z)), min(min(p.z, q.z), min(min(m2.z, n.z), mid.b)));
+      const who = dot(clamp(vec4(d0.x.add(d0.y), d1.x.add(d1.y), d2.x.add(d2.y), d3.x.add(d3.y)).sub(0.03).mul(8), 0, 1), some), bend = dot(clamp(vec4(d0.z, d1.z, d2.z, d3.z).sub(0.045).mul(13), 0, 1), some), real = exp2(near.mul(12)).toVar(), d = real.mul(lens).toVar();
+      const line = max(smoothstep(0.12, 0.62, who), smoothstep(0.12, 0.62, bend).mul(smoothstep(80, 22, d)).mul(0.9)).mul(step(0.012, bare));
+      const fade = select(real.greaterThan(4000), float(0.65), mix(float(1), float(0.4), smoothstep(16, 80, d)).mul(mix(float(1), float(0.5), smoothstep(80, 600, d)))), ink = mix(look.ink, look.fog1.mul(0.62), smoothstep(120, 1200, real).mul(0.6));
+      c.assign(mix(c, ink, line.mul(fade)));
+    });
     // speed lines: wedges of paper white and ink from the edges in, redrawn twelve times a second like a flick-book
     If(speed.greaterThan(0.01), () => {
       const p = uv.sub(focus).mul(vec2(aspect, 1)), r = length(p), a = atan(p.y, p.x).mul(26), k = floor(a), f = abs(fract(a).sub(0.5)), beat = floor(look.time.mul(12)), h = hash2(vec2(k.add(40), beat)), h2 = hash2(vec2(k.add(90), beat.add(3)));

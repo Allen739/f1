@@ -84,8 +84,9 @@ export class Stage {
 
   setQuality(q: Quality) { this.quality = q; for (const m of this.crowd) (m.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(m.geometry.userData.full * q.crowd); this.resize(this.width, this.height, this.scale); }
   resize(w: number, h: number, scale = this.scale) {
-    if (!w || !h) return; this.width = w; this.height = h; this.scale = scale; this.renderer.setPixelRatio(1); this.renderer.setSize(w, h, false); const s = this.quality.scale * scale, rw = Math.max(64, Math.round(w * s)), rh = Math.max(64, Math.round(h * s));
-    this.target.setSize(rw, rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); look.px.value = rh / 1080; this.ink.resize(rw, rh, w, h);
+    if (!w || !h) return; this.width = w; this.height = h; this.scale = scale; this.renderer.setPixelRatio(1); const s = this.quality.scale * scale, out = Math.min(1, s / 0.8), ow = Math.round(w * out), oh = Math.round(h * out); this.renderer.setSize(ow, oh, false); // well below full size the ink pass shrinks too, and the page stretches the result
+    const rw = Math.max(64, Math.round(w * s)), rh = Math.max(64, Math.round(h * s));
+    this.target.setSize(rw, rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); look.px.value = rh / 1080; this.ink.resize(rw, rh, ow, oh);
   }
 
   setCars(cars: CarView[]) {

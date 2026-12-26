@@ -11,7 +11,7 @@
     "laps": "node tests/laps.ts",
     "typecheck": "tsc --noEmit",
     "study": "vite studies/art-directions --port 5188",
-    "lap": "node studies/art-directions/lap.ts /tmp/saltline-map.svg"
+    "flow": "node tests/browser/flow.mjs gl"
   },
   "dependencies": {
     "three": "^0.188.0"

@@ -1,5 +1,4 @@
-// Screenshots from the installed Chrome on the real graphics card.
-// node tests/browser/look.mjs outDir gl|gpu "name?query" ...    (size with SIZE=1366x768)
+// Opens the installed Chrome, without a window, on the real graphics card. SIZE=1366x768 changes the page size.
 import { chromium } from 'playwright-core';
 export const FLAGS = {
   gl: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl-egl', '--ozone-platform=headless', '--disable-gpu-sandbox'],
@@ -11,15 +10,4 @@ export async function open(kind, size = process.env.SIZE ?? '1920x1080', extra =
   const page = await browser.newPage({ viewport: { width, height } }), problems = [];
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text().slice(0, 1500)); }); page.on('pageerror', (e) => problems.push('PAGE ' + String(e.stack ?? e).slice(0, 900)));
   return { browser, page, problems };
-}
-if (process.argv[1]?.endsWith('look.mjs')) {
-  const [, , out, kind, ...jobs] = process.argv;
-  const { browser, page, problems } = await open(kind);
-  for (const j of jobs) {
-    const [name, query = ''] = j.split('?'); await page.goto(URL_BASE + '?' + query);
-    await page.waitForFunction(() => document.title === 'ready', null, { timeout: 50000 }).catch(() => problems.push('TIMEOUT'));
-    console.log(name, JSON.stringify(await page.evaluate(() => window.info))); await page.screenshot({ path: `${out}/${name}.png` });
-    console.log([...new Set(problems.splice(0))].slice(0, 4).join('\n'));
-  }
-  await browser.close();
 }
