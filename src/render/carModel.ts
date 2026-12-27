@@ -78,6 +78,8 @@ export function buildCar(design = 0) {
   // rain light
   g.box(0, 0.3, Z(4.26), 0.1, 0.14, 0.05, ROLE.RAIN, { flag: PART.LIGHT, seed: 0.5 });
   g.box(0, 0.24, Z(4.2), 0.2, 0.2, 0.12, K, o);
+  // headlights either side of the nose; they come up with the street lamps at night
+  for (const x of [1, -1]) g.box(x * 0.055, 0.235, Z(-1.14), 0.04, 0.05, 0.024, ROLE.LAMP, { seed: 0.2 });
   // wings: slats are thin curved boxes
   const slat = (z0: number, y0: number, z1: number, y1: number, half: number, role: number, arch = 0, th = 0.02) => {
     const S = 8; for (let i = 0; i < S; i++) { const a = -half + (2 * half * i) / S, b = a + (2 * half) / S, y = (x: number) => arch * (1 - (x / half) ** 2);

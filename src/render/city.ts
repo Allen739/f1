@@ -2,13 +2,17 @@ import * as THREE from 'three/webgpu';
 import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { KERB_WIDTH } from '../track/surface.ts';
+import { START_X } from '../track/circuit.ts';
 import { Builder, type V3 } from './builder.ts';
+import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
 
 /** One spectator. They are drawn as instances and animated on the graphics card. */
 export type Fan = { x: number; y: number; z: number; turn: number; shirt: number; skin: number; tall: number; wave: boolean };
 export type City = { near: { layer: string; geometry: THREE.BufferGeometry }[]; far: { layer: string; geometry: THREE.BufferGeometry }[]; fans: Fan[] };
-export const signUV = (i: number, rows = 16): [number, number][] => { const a = 1 - (i + 1) / rows, b = 1 - i / rows; return [[0, a], [1, a], [1, b], [0, b]]; };
+export const signUV = (i: number, rows = LETTER_ROWS): [number, number][] => { const a = 1 - (i + 1) / rows, b = 1 - i / rows; return [[0, a], [1, a], [1, b], [0, b]]; };
+/** Braking boards use the left quarter of their row so the digits keep their natural proportions on a 2:1 panel. */
+const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
 /**
  * Port Maren, draft version: scenery for judging speed and handling. The road, kerbs and walls come straight from
@@ -90,8 +94,19 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     }
   }
 
+  // ---- braking boards, 100 m and 50 m before the heavy stops, on the outside of the turn
+  for (const entry of [327, 924, 2470, 2639]) {
+    const e = Math.round(entry / D); let k = 0; for (let j = 0; j < 10; j++) { const q = circuit.k[(e + j) % NS]; if (Math.abs(q) > Math.abs(k)) k = q; }
+    const side = k > 0 ? -1 : 1, off = side * (WALL + 1.9), W = 1.2, low = 1.14, high = 2.36;
+    for (const [back, row] of [[50, 17], [100, 16]] as const) {
+      const i = ((Math.round((entry - back) / D) % NS) + NS) % NS;
+      g.quad(P(i, off + W, low), P(i, off - W, low), P(i, off - W, high), P(i, off + W, high), R.ACC2, { layer: 'sign', role2: R.CARBON, uv: boardUV(row) });
+      for (const q of [-0.82, 0.82]) { const b = P(i, off + q, 0.4); g.box(b[0], b[1], b[2], 0.09, 1.5, 0.09, R.METAL); }
+    }
+  }
+
   // ---- start: gantry, chequer, grid boxes
-  const START = 150; { const y = 3;
+  const START = START_X; { const y = 3;
     for (let a = 0; a < 2; a++) for (let b = 0; b < 14; b++) g.quad([START + a, y + 0.025, -7 + b], [START + a + 1, y + 0.025, -7 + b], [START + a + 1, y + 0.025, -6 + b], [START + a, y + 0.025, -6 + b], (a + b) % 2 ? R.PAINT : R.CARBON);
     for (let k = 0; k < 8; k++) { const x = START + 12 + k * 9, z = k % 2 ? 3 : -3; g.box(x, y + 0.01, z, 0.16, 0.012, 3.2, R.PAINT); for (const q of [-1.6, 1.6]) g.box(x + 0.7, y + 0.01, z + q, 1.4, 0.012, 0.16, R.PAINT); }
     for (const z of [-10.6, 10.6]) for (const x of [0, 1.6]) g.box(START + x, y - 0.3, z, 0.35, 8.6, 0.35, R.METAL);

@@ -1,0 +1,59 @@
+import type { Aids } from '../physics/car.ts';
+import type { View } from '../render/cameras.ts';
+
+/** Gamepad buttons the player may want to change. Menu buttons and pedals stay fixed so there is always a way back. */
+export type PadBindings = { lookBack: number; camera: number; recover: number; aids: number; restart: number };
+export type Settings = {
+  quality: string; view: View; aids: Aids; spar: boolean; meter: boolean;
+  /** Steering response multiplier, 0.5 gentle to 1.8 sharp. 1 is the tuned default. */
+  sensitivity: number; /** Left stick dead zone, 0.02 to 0.20. */
+  deadzone: number; /** Base vertical field of view in degrees, 50 to 74. */
+  fov: number; sound: boolean; pad: PadBindings;
+};
+export const SETTINGS_KEY = 'saltline';
+export const DEFAULT_PAD: PadBindings = { lookBack: 11, camera: 3, recover: 1, aids: 2, restart: 8 };
+export const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→', 'Home'];
+export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
+  { key: 'lookBack', name: 'Look behind' }, { key: 'camera', name: 'Camera' }, { key: 'recover', name: 'Recover' },
+  { key: 'aids', name: 'Driving help' }, { key: 'restart', name: 'Restart' },
+];
+
+export const defaultSettings = (): Settings => ({
+  quality: 'high', view: 'chase', aids: { steering: true, traction: true, abs: true, autoGears: true }, spar: true, meter: false,
+  sensitivity: 1, deadzone: 0.07, fov: 60, sound: true, pad: { ...DEFAULT_PAD },
+});
+const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+const num = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+const QUALITIES = ['low', 'medium', 'high'], VIEWS: View[] = ['chase', 'cockpit', 'tv'];
+const button = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 16 ? v : fallback);
+
+/** Accept old saved settings (help was one on/off switch then) and reject anything malformed without throwing. */
+export function normaliseSettings(raw: unknown): Settings {
+  const d = defaultSettings(); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return d;
+  const r = raw as Record<string, unknown>, out = d;
+  if (typeof r.quality === 'string' && QUALITIES.includes(r.quality)) out.quality = r.quality;
+  if (typeof r.view === 'string' && VIEWS.includes(r.view as View)) out.view = r.view as View;
+  if (typeof r.aids === 'boolean') { const on = r.aids; out.aids = { steering: on, traction: on, abs: on, autoGears: on }; }
+  else if (r.aids && typeof r.aids === 'object' && !Array.isArray(r.aids)) {
+    const a = r.aids as Record<string, unknown>;
+    out.aids = { steering: bool(a.steering, true), traction: bool(a.traction, true), abs: bool(a.abs, true), autoGears: bool(a.autoGears, true) };
+  }
+  out.spar = bool(r.spar, out.spar); out.meter = bool(r.meter, out.meter); out.sound = bool(r.sound, out.sound);
+  out.sensitivity = num(r.sensitivity, 0.5, 1.8, out.sensitivity); out.deadzone = num(r.deadzone, 0.02, 0.2, out.deadzone); out.fov = num(r.fov, 50, 74, out.fov);
+  if (r.pad && typeof r.pad === 'object' && !Array.isArray(r.pad)) { const p = r.pad as Record<string, unknown>; for (const { key } of PAD_ACTIONS) out.pad[key] = button(p[key], DEFAULT_PAD[key]); }
+  return out;
+}
+
+/** Reads and validates saved settings; a corrupt or unavailable store simply gives the defaults. */
+export function loadSettings(query?: URLSearchParams): Settings {
+  let raw: unknown = null; try { const text = globalThis.localStorage?.getItem(SETTINGS_KEY); if (text) raw = JSON.parse(text); } catch { raw = null; }
+  const s = normaliseSettings(raw);
+  if (query) {
+    const q = query.get('quality')?.toLowerCase(), v = query.get('view')?.toLowerCase();
+    if (q && QUALITIES.includes(q)) s.quality = q; if (v && VIEWS.includes(v as View)) s.view = v as View;
+  }
+  return s;
+}
+export function saveSettings(s: Settings) {
+  try { globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* private window: settings last for this visit */ }
+}

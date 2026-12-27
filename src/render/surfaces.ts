@@ -3,6 +3,7 @@ import * as TSL from 'three/tsl';
 import { direction, paletteOf, rgb, type Mood } from './palette.ts';
 import { FLAG, ROLE, ROLES } from './roles.ts';
 import { HUBS, PART } from './carModel.ts';
+import { LETTER_ROWS } from './lettering.ts';
 
 // The shader language's types are far stricter than its behaviour, so shader code is left untyped.
 export const T = TSL as any; type N = any;
@@ -17,11 +18,11 @@ export const look = {
   /** World to shadow-map space, for the still scenery and for the moving cars. */
   shadowM: uniform(new THREE.Matrix4()) as N, carFit: uniform(new THREE.Vector4(1, 0, 0, 0)) as N, carFitZ: uniform(new THREE.Vector2(1, 0)) as N, tint: uniform(new THREE.Vector3(1, 1, 1)) as N, texel: uniform(1 / 2048) as N, carTexel: uniform(1 / 1024) as N,
   /** Size of one ink unit in render pixels, so hatching keeps its look at any resolution. */
-  px: uniform(1) as N, inside: uniform(0) as N, hype: uniform(0.35) as N,
+  px: uniform(1) as N, inside: uniform(0) as N, hype: uniform(0.35) as N, lamp: uniform(0) as N,
 };
 export function setMood(m: Mood) {
   paletteOf(m).forEach((c, i) => look.pal.array[i].copy(c)); m.sky.forEach((h, i) => look.sky.array[i].copy(rgb(h))); m.sea.forEach((h, i) => look.sea.array[i].copy(rgb(h)));
-  look.ink.value.copy(rgb(m.ink)); look.fog0.value.copy(rgb(m.fog[0])); look.fog1.value.copy(rgb(m.fog[1])); look.win.value.copy(rgb(m.win)); look.fogD.value = m.fogD;
+  look.ink.value.copy(rgb(m.ink)); look.fog0.value.copy(rgb(m.fog[0])); look.fog1.value.copy(rgb(m.fog[1])); look.win.value.copy(rgb(m.win)); look.fogD.value = m.fogD; look.lamp.value = m.lamp;
   look.tint.value.set(1, 1, 1).lerp(rgb(m.shade), m.shadeMix).multiplyScalar(1.02); look.sun.value.copy(direction(m.sun[0], m.sun[1])); look.disc.value.copy(direction(m.disc[0], m.disc[1])); look.sunOn.value = m.sun[2];
 }
 
@@ -69,7 +70,8 @@ export function makeSurfaces(maps: Maps) {
         const c = vec2(uv.x, uv.y.negate().div(2.9)).toVarying(), f = fract(c), w = fwidth(c).mul(0.7).add(0.0001), blur = smoothstep(0.35, 0.9, max(w.x, w.y)), inv = w.mul(2).reciprocal();
         const box = (a: [number, number], b: [number, number]) => { const q = clamp(min(f.sub(vec2(...a)), vec2(...b).sub(f)).mul(inv).add(0.5), 0, 1); return q.x.mul(q.y); };
         const win = mix(box([0.33, 0.2], [0.67, 0.72]), float(0.16), blur), leaf = mix(max(box([0.16, 0.2], [0.31, 0.72]), box([0.69, 0.2], [0.84, 0.72])), float(0.12), blur).mul(step(0.3, fract(obj.w.mul(17))));
-        col.assign(mix(col, mix(col.mul(0.72), look.sea.element(int(0)), 0.55), leaf)); col.assign(mix(col, mix(look.ink, col.mul(look.tint), 0.35), win)); pat.assign(select(win.greaterThan(0.5), float(0.41), select(leaf.greaterThan(0.5), float(0.23), float(0))).mul(step(dist, 95)));
+        const id = floor(c), glow = smoothstep(0.02, 0.55, look.lamp).mul(step(0.6, hash2(id.add(vec2(seed.mul(31.7), seed.mul(13.1)))))), glass = mix(look.ink, col.mul(look.tint), 0.35), warm = look.win.div(max(look.tint, vec3(0.2, 0.2, 0.2)));
+        col.assign(mix(col, mix(col.mul(0.72), look.sea.element(int(0)), 0.55), leaf)); col.assign(mix(col, mix(glass, warm, glow), win)); pat.assign(select(win.greaterThan(0.5), float(0.41), select(leaf.greaterThan(0.5), float(0.23), float(0))).mul(step(dist, 95)));
       }
       if (kind === 'sign') { const a = FLAT(look.pal.element(byte(tag.y))), t0 = texture(maps.letters, uv.toVarying()).r, w = fwidth(t0).mul(0.6).add(0.02); col.assign(mix(col, a, smoothstep(float(0.5).sub(w), w.add(0.5), t0))); }
       if (kind === 'road') { // rubbered-in line and expansion joints
@@ -105,11 +107,12 @@ export function makeSurfaces(maps: Maps) {
       const cell = fract(vec2(T.screenCoordinate.x.add(T.screenCoordinate.y), T.screenCoordinate.x.sub(T.screenCoordinate.y)).div(look.px.mul(9))).sub(0.5); T.Discard(ghost.greaterThan(0.05).and(length(cell).greaterThan(mix(float(0.72), float(0.27), ghost)))); // a car you may drive through breaks up into printer's dots
       const view = cameraPosition.sub(W), dist = length(view).toVar(), V = view.div(dist), n = normalize(vNormal).toVar(); n.assign(n.mul(select(dot(n, V).lessThan(0), float(-1), float(1))));
       const l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5), q = uv.toVarying();
-      const glyph = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt())), t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(glyph.add(1).sub(q.y).div(16)))).r, w = fwidth(t0).mul(0.6).add(0.02), ink = smoothstep(float(0.5).sub(w), w.add(0.5), t0);
+      const glyph = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt())), t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(glyph.add(1).sub(q.y).div(LETTER_ROWS)))).r, w = fwidth(t0).mul(0.6).add(0.02), ink = smoothstep(float(0.5).sub(w), w.add(0.5), t0);
       T.Discard(isNum.and(ink.lessThan(0.5))); l.assign(mix(l, L2, ink.mul(select(isSp, float(1), float(0)))));
-      const sh = sunlight(vsh), lit = min(smoothstep(0.1, 0.16, dot(n, look.sun)), sh).mul(look.sunOn), col = l.mul(mix(look.tint, vec3(1), lit)).toVar();
+      const sh = sunlight(vsh), lit = min(smoothstep(0.1, 0.16, dot(n, look.sun)), sh).mul(look.sunOn), night = clamp(look.lamp, 0, 1), col = l.mul(mix(look.tint, vec3(1), max(lit, night.mul(0.5)))).toVar();
       const H = normalize(look.sun.add(V)); col.assign(mix(col, vec3(1), smoothstep(0.965, 0.97, dot(n, H)).mul(sh).mul(0.85).mul(step(31.5, role)))); // one hard highlight, on paint only
-      const lamp = step(abs(info.x.sub(PART.LIGHT)), 0.5); col.assign(mix(col, mix(l.mul(look.tint), vec3(1, 0.36, 0.25), info.w), lamp));
+      const lamp = step(abs(info.x.sub(PART.LIGHT)), 0.5); col.assign(mix(col, mix(l.mul(look.tint), vec3(1, 0.36, 0.25), max(info.w, night.mul(0.82))), lamp));
+      const bulb = step(abs(role.sub(float(ROLE.LAMP))), 0.5).mul(night); col.assign(mix(col, vec3(1, 0.95, 0.76), bulb));
       return [vec4(col, 1), inkOut(fract(role.mul(0.3819).add(info.y.mul(9.7)).add(info.z.mul(0.13))), fract(role.mul(0.7548).add(info.y.mul(4.3)).add(info.z.mul(0.37))), select(isNum.or(ghost.greaterThan(0.05)), float(0), dot(n, INK_DIR).mul(0.48).add(0.52)), dist)];
     });
   }

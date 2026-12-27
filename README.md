@@ -1,53 +1,75 @@
 # Saltline
 
-A street race around an invented harbour city, drawn like a comic book. Three.js, TypeScript, Vite. No downloaded models, textures or sounds.
+A street race around an invented harbour city, drawn like a comic book. Three laps, eight cars, golden hour to night. Three.js, TypeScript, Vite. No downloaded models, fonts, textures or sounds.
 
-Work in progress: this is stop 1 of 5, driving feel. See [docs/PLAN.md](docs/PLAN.md).
+All five stops are in and playable: driving feel, track, environment, rivals, and sound and polish. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Play
 
 ```bash
 npm install
-```
-
-```bash
 npm run dev
 ```
 
-Open http://localhost:5180 and press Enter.
+Open http://localhost:5180 and press Enter. **Drive** is free practice with one sparring car; **3-lap race** puts you on a grid against seven rivals. Your best practice lap and a ghost trace are saved between visits.
+
+### Keys
 
 | Key | | Key | |
 |---|---|---|---|
 | Arrows or WASD | Steer, throttle, brake | C | Camera: chase, cockpit, TV |
 | Space | Brake | B | Look behind |
-| R | Back on the road | H | Driving help on or off |
-| Backspace | Back to the grid | Q, E | Gears, with help off |
-| T | Sparring car on or off | G | Quality |
-| F | Frame-rate meter | Esc or P | Pause |
+| Q, E | Gears, with auto gears off | R | Recover, +3 s penalty |
+| H | Driving helps on or off | T | Sparring car on or off |
+| G | Quality | F | Frame-rate meter |
+| Esc or P | Pause | Backspace | Hold to restart |
+| Enter | Start, or press the focused control | | |
 
-Gamepad: triggers for pedals, left stick to steer, bumpers for gears, Y camera, B back on the road, X driving help.
+In menus, arrow keys or Tab move through controls, Enter or Space presses, and Escape goes back. Title and pause panels list the controls too.
 
-Add `?gl` to the address to force WebGL 2, or `?fixed` to stop the picture getting softer when frames run late.
+**Gamepad:** triggers are pedals, left stick steers, bumpers change gear, A presses, B goes back. Camera, recover, driving help, restart and look-behind buttons can be rebound under **Assists, feel & gamepad**.
+
+**Touch:** the first touch turns on the on-screen controls (or add `?touch` to the address). Steering pads, brake and gas pedals, and CAM / TOW / pause buttons appear while driving; the pads are hidden in menus.
+
+Add `?gl` to force WebGL 2, `?fixed` to stop the picture getting softer when frames run late, or `?touch` to force touch controls.
+
+### Options and saved data
+
+The title and pause panels cover quality, sound, driving helps (steering, traction, ABS and auto gears separately), steering response, stick dead zone, field of view and gamepad bindings. Settings are remembered in local storage under `saltline`; older shapes migrate and corrupt data falls back to defaults. The all-time best lap and ghost trace live separately under `saltline.best`.
+
+### Sound
+
+Engine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues are all synthesised in the browser with WebAudio. There are no audio files. The sound starts on your first key or click, pauses with the game, and has a Sound switch in the menu.
 
 ## Where things are
 
 | Folder | What it does | Uses Three.js |
 |---|---|---|
-| `src/physics` | Tyres, car, driving help, key ramps. 120 steps a second | no |
+| `src/physics` | Tyres, car, driving helps, key ramps. 120 steps a second | no |
 | `src/track` | The circuit, its surface and the racing line | no |
-| `src/rivals` | The robot driver | no |
-| `src/race` | Lights, laps, sectors, slipstream | no |
-| `src/render` | City, cars, ink, effects, cameras | yes |
-| `src/ui` | Keys, gamepad, display, menus | no |
+| `src/rivals` | Robot drivers and teams | no |
+| `src/race` | Lights, laps, sectors, slipstream, contact, grid races, saved best | no |
+| `src/render` | City, cars, ink, effects, cameras, time of day | yes |
+| `src/audio` | WebAudio synthesis | no |
+| `src/ui` | Keys, gamepad, touch, display, menus, settings | no |
 
 ## Test
 
-`npm test` drives laps without a screen in a few seconds. The rest need `npm run dev` running and Chrome installed:
+`npm test` runs the headless physics and race-rule checks. The browser tests need `npm run dev` running and Chrome installed:
 
 | Command | What it checks |
 |---|---|
-| `npm run flow` | A whole session with real key presses |
+| `npm run flow` | A whole session with real key presses, fake gamepad, pause, recover, cameras and audio cues |
+| `npm run menu` | Dialogs, keyboard focus and Tab, sliders, saved panel sections, results table |
+| `npm run touch` | Touch layouts and driving controls at phone landscape, phone portrait and tablet sizes |
+| `node tests/laps.ts` | Ideal and driven lap times |
 | `node tests/tvcam.ts` | TV cameras never lose the car (no browser needed) |
+| `node tests/person.ts` | A delayed keyboard driver finishes three laps cleanly |
+| `node tests/pad.ts` | Gamepad steering, dead zone and feel limits |
 | `node tests/browser/live.mjs gl 14 "fixed=1&skip=4"` | Real frame rate. Use `gpu` for WebGPU |
 | `node tests/browser/passes.mjs gl 45` | Time per drawing pass, 45 seconds into a lap |
 | `node tests/browser/shots.mjs out gl "" town@33 tv@52:tv` | Screenshots at chosen seconds |
+
+## Assets and licences
+
+Everything is made in code: cars, city, lettering, sky, sea, effects and sound. No fonts, textures, models or audio files are downloaded or bundled. The interface uses the browser's installed condensed sans fonts, with the system monospace for the frame meter. Build tools: Three.js and Vite (MIT), TypeScript and Playwright (Apache 2.0).

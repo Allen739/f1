@@ -1,0 +1,39 @@
+/** On-screen driving controls for touch screens: steering pads on the left, pedals on the right, small system buttons. */
+export type TouchState = { left: boolean; right: boolean; gas: boolean; brake: boolean };
+type Hold = keyof TouchState;
+const HOLD: Record<string, Hold> = { tleft: 'left', tright: 'right', tgas: 'gas', tbrake: 'brake' };
+
+export class Touch {
+  readonly root = document.createElement('div'); readonly state: TouchState = { left: false, right: false, gas: false, brake: false };
+  private readonly held = new Map<number, { key: Hold; el: HTMLButtonElement }>(); private readonly on: (a: string) => void;
+  enabled = false; private active = false;
+  constructor(on: (a: string) => void, force = false, onChange?: () => void) {
+    this.on = on; this.root.className = 'touchpad off'; this.root.setAttribute('role', 'group'); this.root.setAttribute('aria-label', 'Touch driving controls');
+    this.root.innerHTML = `<div class="tsteer"><button class="tleft" data-hold="left" aria-label="Steer left">◀</button><button class="tright" data-hold="right" aria-label="Steer right">▶</button></div>
+      <div class="tpedals"><button class="tbrake" data-hold="brake" aria-label="Brake">BRAKE</button><button class="tgas" data-hold="gas" aria-label="Throttle">GAS</button></div>
+      <div class="tmini"><button data-act="camera" aria-label="Camera">CAM</button><button data-act="recover" aria-label="Recover car">TOW</button><button data-act="pause" aria-label="Pause">II</button></div>`;
+    this.root.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || this.root.classList.contains('off')) return;
+      e.preventDefault();
+      const act = b.dataset.act; if (act) { this.on(act); return; }
+      const hold = HOLD[b.className]; if (!hold) return;
+      try { b.setPointerCapture(e.pointerId); } catch { /* synthetic pointer events have no capture */ }
+      this.held.set(e.pointerId, { key: hold, el: b }); this.state[hold] = true; b.classList.add('down');
+    });
+    const release = (e: PointerEvent) => {
+      const h = this.held.get(e.pointerId); if (!h) return; this.held.delete(e.pointerId);
+      if (![...this.held.values()].some((v) => v.key === h.key)) { this.state[h.key] = false; h.el.classList.remove('down'); }
+    };
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) this.root.addEventListener(ev, release as EventListener);
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    if (force) this.enable(); else {
+      const onTouch = (e: PointerEvent) => { if (e.pointerType === 'touch') { this.enable(); onChange?.(); } };
+      addEventListener('pointerdown', onTouch, { passive: true });
+      addEventListener('touchstart', () => { if (!this.enabled) { this.enable(); onChange?.(); } }, { passive: true, once: true });
+    }
+  }
+  enable() { if (this.enabled) return; this.enabled = true; document.body.classList.add('touch'); }
+  /** Show only while driving; a pause or results panel hides the pads. */
+  setActive(on: boolean) { if (on === this.active) return; this.active = on; this.root.classList.toggle('off', !on); if (!on) this.clear(); }
+  clear() { this.held.clear(); for (const k of ['left', 'right', 'gas', 'brake'] as Hold[]) this.state[k] = false; this.root.querySelectorAll('button.down').forEach((b) => b.classList.remove('down')); }
+}

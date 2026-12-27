@@ -1,7 +1,7 @@
 import type { Session } from './race/session.ts';
 import type { CameraRig, View } from './render/cameras.ts';
 import type { Stage } from './render/stage.ts';
-type Parts = { session: Session; stage: Stage; rig: CameraRig; dyn: { scale: number; on: boolean; ms: number }; frame: (dt: number, draw?: boolean) => void; act: (a: 'start' | 'restart' | 'camera') => void; settings: { view: View }; isRunning: () => boolean; input: () => { steer: number } };
+type Parts = { session: Session; stage: Stage; rig: CameraRig; dyn: { scale: number; on: boolean; ms: number }; frame: (dt: number, draw?: boolean) => void; act: (a: 'start' | 'restart' | 'camera') => void; settings: { view: View }; audio?: { status(): unknown }; isRunning: () => boolean; input: () => { steer: number } };
 
 /** Hooks for the browser tests: a robot at the wheel, frame timings, and stepping frame by frame. Unused in normal play. */
 export function attachProbe(p: Parts) {

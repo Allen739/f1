@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/physics.test.ts",
+    "test": "node --test tests/physics.test.ts tests/rules.test.ts",
     "laps": "node tests/laps.ts",
     "typecheck": "tsc --noEmit",
     "study": "vite studies/art-directions --port 5188",
-    "flow": "node tests/browser/flow.mjs gl"
+    "flow": "node tests/browser/flow.mjs gl",
+    "menu": "node tests/browser/menu.mjs gl",
+    "touch": "node tests/browser/touch.mjs gl"
   },
   "dependencies": {
     "three": "^0.188.0"

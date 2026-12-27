@@ -1,0 +1,192 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { AIDS_ON, Car, STEP } from '../src/physics/car.ts';
+import { Circuit } from '../src/track/circuit.ts';
+import { collide, collideField } from '../src/race/contact.ts';
+import { formatTime, RECOVER_PENALTY, Session } from '../src/race/session.ts';
+import { parseBest, serialiseBest, type SavedBest } from '../src/race/best.ts';
+import { DEFAULT_PAD, defaultSettings, loadSettings, normaliseSettings, PAD_ACTIONS } from '../src/ui/settings.ts';
+
+const track = new Circuit(2), L = track.length;
+
+test('settings: defaults are complete and valid', () => {
+  const d = defaultSettings();
+  assert.equal(d.quality, 'high'); assert.equal(d.view, 'chase'); assert.deepEqual(d.aids, AIDS_ON);
+  assert.equal(d.spar, true); assert.equal(d.meter, false); assert.equal(d.sound, true);
+  assert.equal(d.sensitivity, 1); assert.equal(d.fov, 60); assert.equal(d.deadzone, 0.07);
+  assert.deepEqual(normaliseSettings(d), d);
+});
+
+test('settings: legacy boolean aids and old fields migrate', () => {
+  const legacy = normaliseSettings({ quality: 'low', aids: false, spar: false, view: 'cockpit', meter: true });
+  assert.equal(legacy.quality, 'low'); assert.equal(legacy.view, 'cockpit'); assert.equal(legacy.spar, false); assert.equal(legacy.meter, true);
+  assert.deepEqual(legacy.aids, { steering: false, traction: false, abs: false, autoGears: false });
+  assert.equal(legacy.sound, true, 'newer fields fall back to defaults');
+  assert.deepEqual(legacy.pad, DEFAULT_PAD);
+  assert.deepEqual(normaliseSettings({ aids: true }).aids, AIDS_ON);
+  assert.deepEqual(normaliseSettings({ aids: { steering: false, abs: true } }).aids, { steering: false, traction: true, abs: true, autoGears: true });
+});
+
+test('settings: corrupt data is rejected and numeric ranges are clamped', () => {
+  for (const bad of [null, undefined, 12, 'nope', [], true]) assert.deepEqual(normaliseSettings(bad), defaultSettings());
+  const messy = normaliseSettings({
+    quality: 'ultra', view: 'bird', aids: 'yes', spar: 'no', meter: 1, sound: 0,
+    sensitivity: Infinity, deadzone: -3, fov: 500,
+    pad: { lookBack: 99, camera: 4.5, recover: 'x', aids: -1, restart: null },
+  });
+  const d = defaultSettings();
+  assert.equal(messy.quality, d.quality); assert.equal(messy.view, d.view); assert.deepEqual(messy.aids, d.aids);
+  assert.equal(messy.spar, d.spar); assert.equal(messy.meter, d.meter); assert.equal(messy.sound, d.sound);
+  assert.equal(messy.sensitivity, d.sensitivity); assert.equal(messy.deadzone, 0.02); assert.equal(messy.fov, 74);
+  assert.deepEqual(messy.pad, DEFAULT_PAD);
+  const okPad = normaliseSettings({ pad: { lookBack: 4, camera: 16 } }).pad;
+  assert.equal(okPad.lookBack, 4); assert.equal(okPad.camera, 16);
+  for (const { key } of PAD_ACTIONS) assert.ok(Number.isInteger(okPad[key]) && okPad[key] >= 0 && okPad[key] <= 16);
+});
+
+test('settings: stored values load, query overrides valid fields, corrupt storage falls back', () => {
+  const store = new Map<string, string>(); const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } });
+  try {
+    store.set('saltline', JSON.stringify({ quality: 'medium', aids: false, sensitivity: 1.4, deadzone: 0.12, fov: 66, pad: { camera: 5 } }));
+    const s = loadSettings(new URLSearchParams('quality=low&view=tv&deadzone=0.9'));
+    assert.equal(s.quality, 'low'); assert.equal(s.view, 'tv'); assert.equal(s.sensitivity, 1.4); assert.equal(s.fov, 66);
+    assert.equal(s.deadzone, 0.12, 'a query parameter does not touch the dead zone'); assert.equal(s.pad.camera, 5);
+    assert.deepEqual(s.aids, { steering: false, traction: false, abs: false, autoGears: false });
+    store.set('saltline', '{not json');
+    assert.deepEqual(loadSettings(new URLSearchParams('quality=potato&view=side')), defaultSettings());
+  } finally { if (prev) Object.defineProperty(globalThis, 'localStorage', prev); else delete (globalThis as any).localStorage; }
+});
+
+test('best: a saved lap and ghost trace round-trip', () => {
+  const cells = Math.ceil(L / 5) + 2, lap = { time: 71.512, sectors: [24.1, 23.4, 24.012] }, trace = Float32Array.from({ length: cells }, (_, i) => i * 0.02);
+  const raw = serialiseBest(lap, trace), back = parseBest(raw, L)!;
+  assert.ok(back); assert.ok(Math.abs(back.lap.time - lap.time) < 0.001);
+  back.lap.sectors.forEach((v, i) => assert.ok(Math.abs(v - lap.sectors[i]) < 0.001));
+  assert.equal(back.trace.length, cells); assert.ok(Math.abs(back.trace[cells - 1] - trace[cells - 1]) < 0.001);
+  assert.ok(Math.abs(back.lap.sectors.reduce((a, b) => a + b, 0) - back.lap.time) < 0.01);
+});
+
+test('best: corrupt, mismatched or impossible records are rejected', () => {
+  const cells = Math.ceil(L / 5) + 2, good = { time: 71.5, sectors: [23.5, 24, 24], trace: Array(cells).fill(1) };
+  assert.equal(parseBest(null, L), null); assert.equal(parseBest('nope', L), null); assert.equal(parseBest('[]', L), null); assert.equal(parseBest('null', L), null);
+  assert.ok(parseBest(JSON.stringify(good), L));
+  assert.equal(parseBest(JSON.stringify({ ...good, sectors: [10, 10, 10] }), L), null, 'sectors must add up');
+  assert.equal(parseBest(JSON.stringify({ ...good, sectors: [23, -1, 49.5] }), L), null, 'negative sector');
+  assert.equal(parseBest(JSON.stringify({ ...good, trace: good.trace.slice(1) }), L), null, 'wrong trace length');
+  assert.equal(parseBest(JSON.stringify({ ...good, trace: good.trace.map((_, i) => (i === 3 ? -5 : 1)) }), L), null, 'negative trace time');
+  assert.equal(parseBest(JSON.stringify({ ...good, trace: good.trace.map(() => 'x') }), L), null, 'non-numeric trace');
+  assert.equal(parseBest(JSON.stringify({ ...good, time: 5, sectors: [1, 2, 2] }), L), null, 'impossibly quick lap');
+  assert.equal(parseBest(JSON.stringify({ ...good, time: 5000, sectors: [2000, 1500, 1500] }), L), null, 'impossibly slow lap');
+});
+
+test('formatTime reads minutes, seconds and milliseconds', () => {
+  assert.equal(formatTime(0), '0:00.000'); assert.equal(formatTime(71.5123), '1:11.512'); assert.equal(formatTime(59.9996), '1:00.000'); assert.equal(formatTime(600.04), '10:00.040');
+});
+
+test('contact: an overlapping pair exchanges momentum without losing it', () => {
+  const a = new Car(track), b = new Car(track); a.place(0, 0); b.place(0, 0);
+  a.pose.heading = b.pose.heading = 0; a.pose.x = 0; a.pose.y = 0; b.pose.x = 1.9; b.pose.y = 0.4;
+  a.vx = 30; a.vy = 0; b.vx = 10; b.vy = 0; a.yawRate = b.yawRate = 0;
+  const mass = a.spec.mass, px = (a.vx + b.vx) * mass, py = (a.vy + b.vy) * mass;
+  const closing = collide(a, b);
+  assert.ok(closing > 15 && closing < 22, `closing ${closing}`);
+  assert.ok(Math.abs((a.vx + b.vx) * mass - px) < 1e-6, 'x momentum conserved');
+  assert.ok(Math.abs((a.vy + b.vy) * mass - py) < 1e-6, 'y momentum conserved');
+  assert.ok(a.vx < 30 && b.vx > 10, `a ${a.vx} b ${b.vx}`);
+  assert.ok(Number.isFinite(a.vy + b.vy + a.yawRate + b.yawRate));
+  assert.ok(Math.abs(a.yawRate) + Math.abs(b.yawRate) > 0.01, 'offset contact spins the cars');
+  assert.ok(Math.abs(a.hit.bump - closing) < 1e-9 && Math.abs(b.hit.bump - closing) < 1e-9);
+  // the pair must be no longer interpenetrating after separation
+  collide(a, b); assert.equal(collide(a, b), 0, 'already separated');
+});
+
+test('contact: separated cars do not touch and field collision finds the strongest hit', () => {
+  const far = [new Car(track), new Car(track)]; far[0].place(100, -3); far[1].place(130, 3);
+  assert.equal(collideField(far), 0); assert.equal(collide(far[0], far[1]), 0);
+  const cars = [new Car(track), new Car(track), new Car(track)];
+  cars.forEach((c) => { c.place(0, 0); c.pose.heading = 0; c.pose.y = 0; c.vx = 0; c.vy = 0; });
+  cars[0].pose.x = 0; cars[1].pose.x = 1.7; cars[2].pose.x = 3.4; cars[1].vx = 8; cars[2].vx = 0;
+  const hit = collideField(cars); assert.ok(hit > 0); assert.ok(Number.isFinite(cars[0].vx + cars[2].vx));
+});
+
+test('race: grid holds eight distinct cars, lights start the race once', () => {
+  const s = new Session(track); s.startRace();
+  assert.equal(s.phase, 'grid'); assert.equal(s.racers.length, 7); assert.equal(s.field.length, 8); assert.equal(s.field[0], s.player);
+  const xs = s.field.map((c) => c.pose.x); assert.equal(new Set(xs).size, 8, 'all grid slots distinct');
+  assert.equal(s.position, 6); assert.ok(s.player.centre.s > L - 100, 'player starts behind the line');
+  let goes = 0, steps = 0, crossed = false;
+  while (s.phase === 'grid' && steps++ < 1200) { s.step({ steer: 0, throttle: 1, brake: 0 }); if (s.news.some((n) => n.kind === 'go')) goes++; }
+  assert.equal(s.phase, 'drive'); assert.equal(goes, 1); assert.equal(s.lapTime, 0);
+  assert.equal(s.racers.every((r) => r.laps.length === 0), true);
+  s.step(s.pilot.drive(s.player, STEP)); assert.ok(Math.abs(s.lapTime - STEP) < 1e-12);
+  // crossing the line just after the start is not yet a completed lap: the clock starts as the car leaves the grid
+  let prevS = s.player.centre.s;
+  while (s.laps.length === 0 && steps++ < 120 * 20) {
+    s.step(s.pilot.drive(s.player, STEP));
+    const cur = s.player.centre.s; if (prevS > L * 0.9 && cur < L * 0.1) { assert.equal(s.laps.length, 0, 'no lap counted at the first line crossing'); crossed = true; } prevS = cur;
+    if (crossed) break;
+  }
+  assert.equal(crossed, true);
+});
+
+test('race: a full three-lap race finishes with a complete, ordered classification', () => {
+  const s = new Session(track); s.startRace();
+  let guard = 0; while (s.phase === 'grid' && guard++ < 1200) s.step({ steer: 0, throttle: 0, brake: 0 });
+  while (s.phase === 'drive' && guard++ < 120 * 280) s.step(s.pilot.drive(s.player, STEP));
+  assert.equal(s.phase, 'done'); assert.equal(s.laps.length, 3); assert.equal(s.position, 1);
+  assert.equal(s.results().length, 8);
+  const results = s.results(); assert.deepEqual(results.map((r) => r.place), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const me = results.find((r) => r.isPlayer)!; assert.equal(me.place, 1); assert.ok(me.time !== null && me.time > 150 && me.time < 280, `time ${me.time}`);
+  assert.ok(Math.abs(me.time - s.laps.reduce((a, l) => a + l.time, 0)) < 1e-9);
+  assert.ok(me.best !== null && Math.abs(me.best - Math.min(...s.laps.map((l) => l.time))) < 1e-9);
+  const others = results.filter((r) => !r.isPlayer);
+  assert.equal(others.every((r) => r.laps <= 3 && (r.time === null || r.time >= me.time!)), true, 'no unfinished car is classified ahead of the winner');
+  for (let i = 1; i < results.length; i++) {
+    const a = results[i - 1], b = results[i];
+    if (a.time !== null && b.time !== null) assert.ok(a.time <= b.time + 1e-9); else assert.ok(a.time !== null || b.time === null);
+  }
+  assert.ok(s.racers.some((r) => r.dist > 0 && Number.isFinite(r.dist)));
+  assert.ok(s.allTime && s.allTimeTrace, 'player record captured');
+});
+
+test('race: restarting from the grid clears the run but keeps the all-time best', () => {
+  const s = new Session(track); s.startRace();
+  let guard = 0; while (s.phase === 'grid' && guard++ < 1200) s.step({ steer: 0, throttle: 0, brake: 0 });
+  while (s.phase === 'drive' && guard++ < 120 * 280) s.step(s.pilot.drive(s.player, STEP));
+  const allTime = s.allTime; assert.ok(allTime);
+  s.grid();
+  assert.equal(s.phase, 'grid'); assert.equal(s.lap, 0); assert.equal(s.lapTime, 0); assert.equal(s.time, 0); assert.equal(s.laps.length, 0);
+  assert.equal(s.results().filter((r) => r.time !== null).length, 0, 'classification times cleared');
+  assert.equal(s.racers.every((r) => r.laps.length === 0 && r.dist === 0 && !r.finished), true);
+  assert.equal(s.allTime, allTime); assert.equal(s.best, allTime, 'best lap carries as the target for the next run');
+  assert.equal(s.field.length, 8);
+});
+
+test('saved record is restored as the target and a faster lap updates it once', () => {
+  const cells = Math.ceil(L / 5) + 2, fake: SavedBest = { lap: { time: 999, sectors: [333, 333, 333] }, trace: Float32Array.from({ length: cells }, () => 999) };
+  const s = new Session(track, fake); const recorded: { time: number; len: number }[] = [];
+  s.onRecord = (lap, trace) => recorded.push({ time: lap.time, len: trace.length });
+  assert.equal(s.allTime, fake.lap); assert.equal(s.best, fake.lap); assert.equal(s.bestTrace, fake.trace);
+  s.startRace(); let guard = 0; while (s.phase === 'grid' && guard++ < 1200) s.step({ steer: 0, throttle: 0, brake: 0 });
+  while (s.phase === 'drive' && s.laps.length === 0 && guard++ < 120 * 140) s.step(s.pilot.drive(s.player, STEP));
+  assert.ok(s.laps.length >= 1); assert.equal(recorded.length, 1, 'first flying lap beats the old record and is saved');
+  assert.ok(recorded[0].time < 999 && recorded[0].len === cells);
+  assert.ok(s.allTime && s.allTime.time < 999);
+  // a slower saved record is never overwritten
+  const slow = new Session(track, { lap: { time: 10, sectors: [3, 3, 4] }, trace: Float32Array.from({ length: cells }, () => 1) }), got: number[] = [];
+  slow.onRecord = (lap) => got.push(lap.time); slow.startRace(); guard = 0;
+  while (slow.phase === 'grid' && guard++ < 1200) slow.step({ steer: 0, throttle: 0, brake: 0 });
+  while (slow.phase === 'drive' && guard++ < 120 * 160) slow.step(slow.pilot.drive(slow.player, STEP));
+  assert.ok(slow.laps.length >= 2); assert.equal(got.length, 0, 'slower laps do not replace the saved best');
+  assert.equal(slow.allTime!.time, 10);
+});
+
+test('recover: only while driving, recentres the car and adds the time penalty', () => {
+  const s = new Session(track); s.phase = 'drive'; s.lapTime = 10; s.player.place(600, 5.5, 20); s.player.pose.heading += 1.2;
+  s.recover();
+  assert.ok(Math.abs(s.lapTime - (10 + RECOVER_PENALTY)) < 1e-9, `lap clock ${s.lapTime}`);
+  assert.ok(Math.abs(s.player.centre.lat) < 0.25, `recentred lat ${s.player.centre.lat}`);
+  assert.ok(s.news.some((n) => n.kind === 'info' && n.text.includes(`+${RECOVER_PENALTY}`)));
+  const g = new Session(track); g.startRace(); g.lapTime = 4; g.recover();
+  assert.equal(g.lapTime, 4, 'no recovery before the start');
+});

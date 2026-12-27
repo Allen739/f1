@@ -25,7 +25,7 @@ const copyPose = (a: Pose, b: Pose) => { b.x = a.x; b.y = a.y; b.h = a.h; b.head
 export class Car {
   readonly pose = makePose(); readonly last = makePose();
   vx = 0; vy = 0; yawRate = 0; private vh = 0; private vPitch = 0; private vRoll = 0;
-  gear = 1; rpm = 4000; private shift = 0; private shiftHold = 0;
+  gear = 1; rpm = 4000; private shift = 0; private shiftHold = 0; private reverseHold = 0; private brakeWas = false;
   readonly omega = new Float64Array(4); readonly load = new Float64Array(4); readonly temp = new Float64Array(4).fill(0.55);
   /** Combined slip per wheel (1 = peak grip) and how fast the rubber is sliding, for sound, smoke and marks. */
   readonly rho = new Float64Array(4); readonly slide = new Float64Array(4); readonly ratio = new Float64Array(4);
@@ -34,7 +34,7 @@ export class Car {
   /** Set by the race each step: 0 to 1, how deep in another car's wake this one is. */
   wake = 0;
   /** One-step signals for effects. */
-  readonly hit = { wall: 0, wallSide: 0, floor: 0, kerb: 0 };
+  readonly hit = { wall: 0, wallSide: 0, floor: 0, kerb: 0, bump: 0 };
   accel = { x: 0, y: 0 };
   private wheelX: number[]; private wheelY: number[];
   readonly circuit: Circuit; readonly spec: CarSpec;
@@ -52,21 +52,22 @@ export class Car {
   place(s: number, off: number, speed = 0) {
     const p = this.circuit.point(s, off), P = this.pose;
     P.x = p.x; P.y = p.y; P.heading = p.heading; P.h = p.h; P.roll = 0; P.steer = 0; P.pitch = this.circuit.at(this.circuit.slope, s);
-    this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = 0; this.temp.fill(0.55); this.wake = 0;
+    this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
     this.omega.fill(speed / this.spec.wheelRadius); while (this.gear < 8 && this.engineSpeed() > 10500) this.gear++;
     this.centre.index = -1; probe(this.circuit, P.x, P.y, this.centre);
     for (let i = 0; i < 4; i++) { const c = this.contact[i]; c.index = this.centre.index; this.probeWheel(i); this.groundF[i] = c.h; P.wheelH[i] = c.h; P.spin[i] = 0; this.load[i] = this.staticLoad(i); this.rho[i] = this.slide[i] = 0; }
     this.rpm = Math.max(this.spec.idle, this.engineSpeed()); copyPose(P, this.last);
   }
   staticLoad(i: number) { const c = this.spec; return (c.mass * G * (i < 2 ? c.b : c.a)) / (c.a + c.b) / 2; }
-  private engineSpeed() { const c = this.spec; return ((this.omega[2] + this.omega[3]) / 2) * c.gears[this.gear] * c.driveline * 9.5493; }
+  /** Forward gears 1-8 and reverse (-1, labelled R) all turn the engine the same way. */
+  private engineSpeed() { const c = this.spec, avg = (this.omega[2] + this.omega[3]) / 2; return this.gear < 0 ? -avg * c.reverse * c.driveline * 9.5493 : avg * c.gears[Math.max(1, this.gear)] * c.driveline * 9.5493; }
   private probeWheel(i: number) { const P = this.pose, c = Math.cos(P.heading), s = Math.sin(P.heading), X = this.wheelX[i], Y = this.wheelY[i]; return probe(this.circuit, P.x + c * X - s * Y, P.y + s * X + c * Y, this.contact[i]); }
 
   /** Most sideways acceleration the car could hold at this speed; used by the steering help and the drivers. */
   lateralLimit(v = this.vx) { const c = this.spec; return (c.tyreF.mu * 0.97 * (c.mass * G + c.downforce * v * v)) / c.mass; }
 
   step(input: Controls, aids: Aids) {
-    copyPose(this.pose, this.last); this.hit.wall = this.hit.floor = this.hit.kerb = 0;
+    copyPose(this.pose, this.last); this.hit.wall = this.hit.floor = this.hit.kerb = this.hit.bump = 0;
     const dt = STEP / SUB; for (let i = 0; i < SUB; i++) this.sub(input, aids, dt);
     this.walls(); probe(this.circuit, this.pose.x, this.pose.y, this.centre); this.gearbox(input, aids);
   }
@@ -110,15 +111,16 @@ export class Car {
       this.load[i] = clamp(f, 0, 16000); fz += this.load[i]; mPitch += this.load[i] * this.wheelX[i]; mRoll += this.load[i] * this.wheelY[i]; P.wheelH[i] = this.groundF[i];
     }
 
-    // ---- engine
-    const ratio = c.gears[this.gear] * c.driveline, direct = this.engineSpeed(), slipping = this.gear === 1 ? Math.max(direct, c.idle + (9000 - c.idle) * input.throttle * (1 - smooth(8, 20, this.vx))) : direct;
+    // ---- engine (in reverse with automatic gears the brake pedal becomes the reverse throttle)
+    const autoRev = aids.autoGears && this.gear < 0, throttleIn = clamp(autoRev ? input.brake : input.throttle), brakeIn = autoRev ? 0 : clamp(input.brake);
+    const ratio = (this.gear < 0 ? -c.reverse : c.gears[this.gear]) * c.driveline, direct = this.engineSpeed(), rev = this.gear < 0, slipping = this.gear === 1 || rev ? Math.max(direct, c.idle + (9000 - c.idle) * throttleIn * (1 - smooth(8, 20, Math.abs(this.vx)))) : direct;
     this.rpm = ease(this.rpm, clamp(slipping, c.idle, c.redline + 200), 45, dt);
     const x = Math.max(slipping, c.idle) / 11500; let torque = 0;
     if (this.shift > 0) this.shift -= dt;
     else {
       const full = Math.min((c.power / 1204) * (1 + 0.35 * (1 - x) - 0.55 * (1 - x) ** 2), (c.power * 9.5493) / Math.max(slipping, 3000));
-      torque = direct > c.redline ? 0 : full * clamp(input.throttle);
-      torque -= (1 - clamp(input.throttle)) * c.engineBrake * 0.34 * smooth(3500, 11000, direct);
+      torque = direct > c.redline ? 0 : full * throttleIn;
+      torque -= (1 - throttleIn) * c.engineBrake * 0.34 * smooth(3500, 11000, direct);
     }
     const drive = torque * ratio;
 
@@ -133,7 +135,7 @@ export class Car {
       const max = muAt(t, this.load[i]) * this.load[i] * k.grip * heat, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
       // wheel spin, solved implicitly so it stays stable at any speed
       const slope = (max * 1.5 * R) / (den * t.peakRatio) * (rho < 1 ? 1 : 0.35), I = c.wheelInertia + (front ? 0 : 0.9) + dt * R * slope;
-      let push = front ? 0 : drive / 2 + (i === 2 ? -lock : lock), brake = (clamp(input.brake) * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;
+      let push = front ? 0 : drive / 2 + (i === 2 ? -lock : lock), brake = (brakeIn * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;
       if ((aids.traction && push > 0) || (aids.abs && (brake > 0 || push < 0))) {
         // the help leaves each tyre only the grip that cornering is not already using, and meters the torque to stay there
         const spare = Math.sqrt(Math.max(0.06, 0.9 - sy * sy)), r = Math.hypot(spare, sy), hold = (max * gripCurve(r, t.slide) * spare * R) / r, per = I / 0.016, edge = spare * den * t.peakRatio;
@@ -169,13 +171,30 @@ export class Car {
     const c = this.spec, rpm = this.engineSpeed(); this.shiftHold = Math.max(0, this.shiftHold - STEP); if (this.shift > 0) return;
     const change = (d: number) => { this.gear += d; this.shift = d > 0 ? c.shiftTime : c.shiftTime * 0.6; this.shiftHold = d > 0 ? 0.22 : 0.09; };
     if (aids.autoGears) {
+      if (this.gear < 0) { // throttle (or the brake pedal, which was reverse throttle a moment ago) selects forward again
+        if (input.throttle > 0.15) { this.gear = 1; this.shift = c.shiftTime; this.shiftHold = 0.15; } return;
+      }
       if (this.shiftHold > 0) return; // judged by road speed too, so locked wheels do not send it down to first
-      const road = Math.max(rpm, (this.vx / c.wheelRadius) * c.gears[this.gear] * c.driveline * 9.5493 * 0.98); const wheelspin = Math.max(this.ratio[2], this.ratio[3]) > 1.6;
+      // a fresh press of the brake pedal at a standstill selects reverse; holding the brake that just stopped the car does not
+      const braking = input.brake > 0.5 && input.throttle < 0.1;
+      if (!braking) { this.reverseHold = 0; this.brakeWas = false; }
+      else {
+        if (!this.brakeWas) this.reverseHold = this.speed < 0.35 ? 0 : -1;
+        this.brakeWas = true;
+        if (this.reverseHold >= 0 && this.speed < 0.35) {
+          this.reverseHold += STEP; if (this.reverseHold > 0.25) { this.gear = -1; this.shift = c.shiftTime; this.shiftHold = 0.15; this.reverseHold = 0; this.brakeWas = false; } return;
+        }
+        if (this.reverseHold >= 0) this.reverseHold = -1;
+      }
+      const road = Math.max(rpm, (this.vx / c.wheelRadius) * c.gears[Math.max(1, this.gear)] * c.driveline * 9.5493 * 0.98); const wheelspin = Math.max(this.ratio[2], this.ratio[3]) > 1.6;
       if (rpm > c.shiftUp && this.gear < 8 && !wheelspin) change(1);
       else if (this.gear > 1) { const lower = (road * c.gears[this.gear - 1]) / c.gears[this.gear]; if (lower < (input.brake > 0.1 ? 11200 : 9800)) change(-1); }
     } else {
-      if (input.gearUp && this.gear < 8) change(1);
-      else if (input.gearDown && this.gear > 1 && (rpm * c.gears[this.gear - 1]) / c.gears[this.gear] < c.redline + 300) change(-1);
+      if (input.gearUp) { if (this.gear < 0) { this.gear = 1; this.shift = c.shiftTime; this.shiftHold = 0.15; } else if (this.gear < 8) change(1); }
+      else if (input.gearDown) {
+        if (this.gear > 1 && (rpm * c.gears[this.gear - 1]) / c.gears[this.gear] < c.redline + 300) change(-1);
+        else if (this.gear === 1 && Math.abs(this.vx) < 2.5) { this.gear = -1; this.shift = c.shiftTime * 0.6; this.shiftHold = 0.12; }
+      }
     }
   }
 
