@@ -1,14 +1,19 @@
 import type { Aids } from '../physics/car.ts';
+import type { Career, Reward, Standing } from '../race/career.ts';
 import type { Result } from '../race/session.ts';
 import { formatTime } from '../race/session.ts';
 import { PAD_ACTIONS, PAD_NAMES, type PadBindings, type Settings } from './settings.ts';
 
 /** Everything the title, pause and results panels need to render. */
 export type MenuState = {
-  race: boolean; backend: string; best: string; results?: Result[];
+  route: string; position: number; lap: number; front: number; rear: number;
+  distance: string; race: boolean; backend: string; best: string; results?: Result[];
   settings: Settings; capturing?: keyof PadBindings | null; touch?: boolean;
+  career?: Career; standings?: Standing[]; reward?: Reward;
 };
 const esc = (s: string) => s.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
+const money = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const ordinal = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`);
 type Unit = 'x' | 'pct' | 'deg';
 /** Slider readout: multipliers for feel, percent for dead zone, degrees for view. */
 const fmt = (v: number, u: Unit) => (u === 'deg' ? `${Math.round(v)}°` : u === 'pct' ? `${Math.round(v * 100)}%` : `${v.toFixed(2)}×`);
@@ -22,8 +27,9 @@ const sigOf = (el: Element | null, root: HTMLElement) => {
   return null;
 };
 
-/** Title, pause and results panels, drawn like a comic caption. */
+/** Title, pause and results panels, with shared controls and focus restoration. */
 export class Menu {
+  shot = 0;
   readonly root = document.createElement('div'); private readonly act: (a: string) => void; private readonly set: (key: string, value?: number | string) => void;
   private mode: 'load' | 'title' | 'pause' | 'results' | 'off' = 'load';
   constructor(parent: HTMLElement, act: (a: string) => void, set: (key: string, value?: number | string) => void) {
@@ -31,7 +37,10 @@ export class Menu {
     this.root.addEventListener('click', (e) => {
       const pointer = e instanceof MouseEvent && e.detail > 0, target = e.target as HTMLElement, b = target.closest<HTMLButtonElement>('button');
       if (!b || b.disabled) { if (pointer) target.closest<HTMLElement>('summary')?.blur(); return; }
-      if (b.dataset.a) this.act(b.dataset.a);
+      if (b.dataset.a === 'angle') {
+        this.shot = (this.shot + 1) % 3;
+        b.textContent = this.angleLabel();
+      } else if (b.dataset.a) this.act(b.dataset.a);
       else if (b.dataset.toggle) this.set(b.dataset.toggle);
       else if (b.dataset.step) this.set('step:' + b.dataset.step, Number(b.dataset.d));
       else if (b.dataset.bind) this.set('bind', b.dataset.bind);
@@ -48,11 +57,12 @@ export class Menu {
       const r = e.target as HTMLInputElement; if (r.matches?.('input[data-range]')) this.set(r.dataset.range!, Number(r.value));
     });
   }
+  private angleLabel() { return ['01   Front','02   Profile','03   Rear'][this.shot] + '   ›'; }
   get open() { return this.mode !== 'off'; }
   get paused() { return this.mode === 'pause' || this.mode === 'results'; }
   get showing() { return this.mode; }
-  progress(label: string, share: number) { this.mode = 'load'; this.root.className = 'menu load'; this.root.removeAttribute('role'); this.root.innerHTML = `<div class="panel small"><h1>SALTLINE</h1><p class="load"><span style="transform:scaleX(${share})"></span></p><p>${esc(label)}</p></div>`; }
-  fail(message: string) { this.root.removeAttribute('role'); this.root.innerHTML = `<div class="panel small"><h1>SALTLINE</h1><p><b>The game could not start.</b></p><p>${esc(message)}</p></div>`; }
+  progress(label: string, share: number) { this.mode = 'load'; this.root.className = 'menu load'; this.root.removeAttribute('role'); this.root.innerHTML = `<div class="panel small"><div class="series"><i></i> PORT MAREN &nbsp; / &nbsp; STREET SERIES</div><h1>AFTERGRID</h1><p class="load"><span style="transform:scaleX(${share})"></span></p><p>${esc(label)}</p></div>`; }
+  fail(message: string) { this.root.removeAttribute('role'); this.root.innerHTML = `<div class="panel small"><h1>AFTERGRID</h1><p><b>The game could not start.</b></p><p>${esc(message)}</p></div>`; }
   private toggle(key: string, label: string, on: boolean) { return `<button class="chip${on ? ' on' : ''}" data-toggle="${key}" aria-pressed="${on}">${label}</button>`; }
   private stepper(key: string, label: string, value: number, min: number, max: number, step: number, unit: Unit = 'x') {
     const id = `rng-${key}`;
@@ -63,17 +73,28 @@ export class Menu {
     const open = same ? [...this.root.querySelectorAll('details')].map((d) => d.open) : [];
     this.mode = mode; this.root.className = `menu ${mode}`; this.root.setAttribute('role', 'dialog'); this.root.setAttribute('aria-modal', 'true'); this.root.setAttribute('aria-labelledby', 'menu-title');
     const st = s.settings, a: Aids = st.aids, touch = !!s.touch, key = (k: string, t: string) => `<li><span class="keys">${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join('')}</span><span>${t}</span></li>`;
-    const heading = mode === 'title' ? 'SALTLINE' : mode === 'pause' ? 'PAUSED' : 'CLASSIFICATION';
+    const heading = mode === 'title' ? 'AFTERGRID' : mode === 'pause' ? 'PAUSED' : 'CLASSIFICATION';
     const go = mode === 'results'
       ? `<button class="go" data-a="restart">Race again</button><button data-a="title">Back to title</button>`
       : mode === 'title'
-        ? `<button class="go" data-a="start">${s.race ? 'Practice' : 'Drive'}</button><button class="race" data-a="race">3-lap race</button>`
+        ? `<button class="go" data-a="start"><small>OPEN SESSION</small>Free practice</button><button class="race" data-a="race"><small>3 LAPS &nbsp; / &nbsp; P6</small>Grand Prix</button>`
         : `<button class="go" data-a="start">Carry on</button><button data-a="restart">${s.race ? 'Restart race' : 'Back to the grid'}</button>${s.race ? '' : '<button data-a="race">Race</button>'}<button data-a="title">Title</button>`;
     const subtitle = mode === 'results' ? `Port Maren · ${s.race ? '3-lap race classification' : 'Free practice'}` : `Port Maren street circuit · ${s.race ? '3-lap race, 8 cars' : 'Free practice'}`;
     const results = mode === 'results' && s.results ? `<table class="results"><caption class="sr">Race classification</caption><thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">Time</th><th scope="col">Best lap</th></tr></thead><tbody>${s.results.map((r) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${r.place}</td><td><i class="swatch" style="background:${r.colour}"></i>${esc(r.name)}</td><td>${r.time === null ? `<i>On lap ${Math.min(r.laps + 1, 3)}</i>` : formatTime(r.time)}</td><td>${r.best === null ? '–' : formatTime(r.best)}</td></tr>`).join('')}</tbody></table>` : '';
+    const mine = s.standings?.find((r) => r.isPlayer);
+    const earn = mode === 'results' && s.reward ? (() => {
+      const r = s.reward!, head = r.win ? 'WINNER' : r.podium ? 'PODIUM' : 'POINTS FINISH';
+      const line = r.win ? 'Top step at Port Maren' : r.podium ? `${ordinal(r.place)} on the podium` : `${ordinal(r.place)} in the classification`;
+      return `<div class="reward${r.win ? ' win' : r.podium ? ' podium' : ''}"><div class="medal"><b>${r.place}</b><span>${r.place === 1 ? 'GOLD' : r.place === 2 ? 'SILVER' : r.place === 3 ? 'BRONZE' : 'PLACE'}</span></div><div class="earned"><p class="eyebrow">${head}</p><p class="say">${line}</p><p class="take"><span><b>+${r.points} pts</b></span><span><b>+${money(r.credits)} cr</b>${r.fastestLap ? ` <em>incl. fastest lap +${r.bonusPoints} pt · +${money(r.bonusCredits)} cr</em>` : ''}</span>${mine ? `<span class="seat">Championship P${mine.place} · ${mine.points} pts</span>` : ''}</p></div></div>`;
+    })() : '';
+    const table = mode === 'results' && s.standings ? `<table class="standings"><caption class="sr">Championship standings</caption><thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">Pts</th></tr></thead><tbody>${s.standings.map((r) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${r.place}</td><td><i class="swatch" style="background:${r.colour}"></i>${esc(r.name)}</td><td>${r.points}</td></tr>`).join('')}</tbody></table>` : '';
+    const resultBody = mode === 'results' && s.results ? `${earn}<div class="result-grid">${results}${table}</div>` : '';
+    const career = mode === 'title' && s.career ? (s.career.races > 0 && mine
+      ? `<p class="careerline"><b>Championship P${mine.place}</b> · ${mine.points} pts · ${money(s.career.credits)} cr · ${s.career.wins} ${s.career.wins === 1 ? 'win' : 'wins'} · ${s.career.podiums} ${s.career.podiums === 1 ? 'podium' : 'podiums'} · ${s.career.races} ${s.career.races === 1 ? 'race' : 'races'}</p>`
+      : `<p class="careerline fresh">Championship debut · No starts yet</p>`) : '';
     const controls = `<details class="more" data-k="controls"><summary>Controls</summary><div class="cols">
       <ul>${key('← →', 'Steer')}${key('↑ W', 'Throttle')}${key('↓ S Space', 'Brake')}${key('Q E', 'Gears, help off')}${key('B', 'Look behind')}</ul>
-      <ul>${key('C', 'Camera')}${key('R', 'Back on the road')}${key('H', 'Driving help')}${key('T', 'Sparring car')}${key('G', 'Quality')}</ul>
+      <ul>${key('C', 'Camera')}${key('R', 'Recover & repair (+3s)')}${key('H', 'Driving help')}${key('T', 'Sparring car')}${key('G', 'Quality')}</ul>
       <ul>${key('F', 'Frame meter')}${key('P Esc', 'Pause')}${key('Bksp', 'Hold to restart')}</ul>
     </div></details>`;
     const tune = `<details class="more" data-k="tune"><summary>Assists, feel &amp; gamepad</summary>
@@ -88,14 +109,26 @@ export class Menu {
         <p class="help">Gamepad: triggers are pedals, left stick steers, bumpers change gear. Pick a button above, then press the pad button to bind it. A and Start stay reserved for menus.</p>
       </div>
     </details>`;
-    const opts = `<div class="row opts"><button data-a="quality">Quality: ${s.settings.quality[0].toUpperCase() + s.settings.quality.slice(1)}</button>${this.toggle('sound', 'Sound', st.sound)}<button data-a="aids">All helps: ${a.steering && a.traction && a.abs && a.autoGears ? 'on' : a.steering ? 'mixed' : 'off'}</button><button data-a="spar">Sparring car: ${st.spar ? 'on' : 'off'}</button><button data-a="camera">Camera: ${st.view}</button></div>`;
-    const info = `<p class="bestline">${s.best ? `All-time best <b>${s.best}</b>` : 'No saved lap yet'}${mode === 'title' ? ` · ${esc(s.backend)}` : ''}</p>`;
-    const padHint = touch ? 'Use the on-screen controls to drive.' : 'Esc / Start pauses · B / Y look & camera with default pad bindings.';
-    this.root.innerHTML = `<div class="panel${mode === 'results' ? ' wide' : ''}"><div class="head"><h1 id="menu-title">${heading}</h1>${mode === 'title' ? '' : `<span class="tag">${s.race ? 'Race' : 'Practice'}</span>`}</div><p class="sub">${subtitle}</p>${info}
+    const event = mode === 'title' ? `<div class="event-setup">
+      <button data-a="difficulty"><small>Rivals</small>${st.difficulty}</button>
+      <button data-a="light"><small>Lighting</small>${st.light}</button>
+      <button data-a="angle" aria-label="Cycle car showcase angle">${this.angleLabel()}</button>
+    </div>` : '';
+    const condition = mode === 'pause' ? `<div class="condition">
+      <span>${s.race ? `P${s.position} / 8 · LAP ${s.lap} / 3` : 'PRACTICE'}</span>
+      <span>FRONT DAMAGE <b>${Math.round(s.front*100)}%</b></span>
+      <span>REAR DAMAGE <b>${Math.round(s.rear*100)}%</b></span>
+    </div>` : '';
+    const opts = `<div class="row opts">${mode === 'pause' ? `<button data-a="light">Light: ${st.light}</button>` : ''}<button data-a="quality">Quality: ${s.settings.quality[0].toUpperCase() + s.settings.quality.slice(1)}</button>${this.toggle('sound', 'Sound', st.sound)}<button data-a="aids">All helps: ${a.steering && a.traction && a.abs && a.autoGears ? 'on' : a.steering ? 'mixed' : 'off'}</button>${s.race ? '' : `<button data-a="spar">Practice ghost: ${st.spar ? 'on' : 'off'}</button>`}<button data-a="camera">Camera: ${st.view}</button></div>`;
+    const info = `<p class="bestline">${s.best ? `All-time best <b>${s.best}</b>` : 'Best lap &nbsp; —'}${mode === 'title' ? ` · ${esc(s.backend)}` : ''}</p>`;
+    const padHint = touch ? 'Use the on-screen controls to drive.' : 'Esc  Pause     /     C  Camera     /     R  Recover & repair (+3s)';
+    this.root.innerHTML = `<div class="panel${mode === 'results' ? ' wide' : ''}"><div class="series"><i></i> PORT MAREN &nbsp; / &nbsp; STREET SERIES</div><div class="head"><h1 id="menu-title">${heading}</h1>${mode === 'title' ? '' : `<span class="tag">${s.race ? 'Race' : 'Practice'}</span>`}</div><p class="sub">${mode === 'title' ? `Street circuit &nbsp; / &nbsp; ${s.distance} km &nbsp; / &nbsp; 8 drivers` : subtitle}</p>${career}
       <div class="row primary">${go}</div>
-      ${results}
+      ${event}${condition}${resultBody}
       ${mode === 'results' ? '' : opts + controls + tune}
-      <p class="pad">${padHint}</p></div>`;
+      ${info}${mode === 'results' ? '' : `<p class="pad">${padHint}</p>`}</div>
+      ${mode === 'title' ? `<aside class="course"><div>PORT MAREN <span>${s.distance} KM</span></div>${s.route}</aside>
+        <aside class="entry" aria-hidden="true"><strong>07</strong><span>PRIVATEER &nbsp; / &nbsp; FORMULA</span></aside>` : ''}`;
     this.root.querySelectorAll('details').forEach((d, i) => { d.open = open[i] ?? false; });
     const target = sig ? this.root.querySelector<HTMLElement>(sig) : this.root.querySelector<HTMLElement>('.row.primary .go') ?? this.root.querySelector<HTMLElement>('button');
     target?.focus({ preventScroll: true });

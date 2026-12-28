@@ -3,6 +3,7 @@ import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { KERB_WIDTH } from '../track/surface.ts';
 import { START_X } from '../track/circuit.ts';
+import { frontage } from './grandstand.ts';
 import { Builder, type V3 } from './builder.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
@@ -73,13 +74,26 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   for (let i = 0; i < NS; i++) {
     const p = S[i], u0 = p.s, u1 = p.s + D, strip = (o0: number, o1: number, up: number, role: number, o = {}) =>
       g.quad(P(i, o0, up), P(i, o1, up), P(i + 1, o1, up), P(i + 1, o0, up), role, { uv: [[o0, u0], [o1, u0], [o1, u1], [o0, u1]], ...o });
-    strip(-HALF, HALF, 0, R.ROAD, { layer: 'road' }); strip(HALF - 0.5, HALF - 0.32, 0.02, R.PAINT); strip(-HALF + 0.32, -HALF + 0.5, 0.02, R.PAINT);
+    strip(-HALF, HALF, 0, R.ROAD, { layer: 'road', seed: p.tunnel ? 0.99 : 0 }); strip(HALF - 0.5, HALF - 0.32, 0.02, R.PAINT); strip(-HALF + 0.32, -HALF + 0.5, 0.02, R.PAINT);
     strip(HALF, 11.5, -0.02, R.QUAY); strip(-11.5, -HALF, -0.02, R.QUAY);
     for (const side of [1, -1]) { const arr = side > 0 ? circuit.kerbL : circuit.kerbR, e = arr[i], f = arr[(i + 1) % NS]; if (Math.max(e, f) < 0.1) continue; const role = i % 2 ? R.KERB_A : R.KERB_B, o = HALF + KERB_WIDTH;
       g.quad(P(i, side * (HALF - 0.12), 0.012), P(i, side * o, 0.072 * e + 0.01), P(i + 1, side * o, 0.072 * f + 0.01), P(i + 1, side * (HALF - 0.12), 0.012), role);
       g.quad(P(i, side * o, 0.072 * e + 0.01), P(i, side * (o + 0.02), -0.04), P(i + 1, side * (o + 0.02), -0.04), P(i + 1, side * o, 0.072 * f + 0.01), role, { ao: 0.7 }); }
     if (p.tunnel) { // tunnel shell
       const T = WALL, ribs = i % 4 === 0;
+      // Recessed strip lights alternate with dark bays. Exit markers turn vermilion.
+      const exit = !S[(i + 25) % NS].tunnel;
+      for (const side of [-1, 1]) {
+        const rail = side * (T - 0.12);
+        g.quad(P(i, rail, 0.86), P(i, rail, 1.04), P(i+1, rail, 1.04), P(i+1, rail, 0.86), exit ? R.ACC1 : R.ACC3, glow);
+        strip(side * 3.8, side * 4.28, 5.63, R.CARBON);
+        if (i % 6 < 4) strip(side * 3.9, side * 4.18, 5.58, exit ? R.ACC2 : R.LAMP, glow);
+        if (ribs) {
+          const x = rail - side * 0.07;
+          g.quad(P(i, x, 1.65), P(i, x, 2.1), P(i+1, x, 2.9), P(i+1, x, 2.45), exit ? R.ACC1 : R.ACC2, glow);
+          g.quad(P(i, x, 3.7), P(i, x, 4.15), P(i+1, x, 2.9), P(i+1, x, 2.45), exit ? R.ACC1 : R.ACC2, glow);
+        }
+      }
       for (const side of [1, -1]) { g.quad(P(i, side * T, 0), P(i + 1, side * T, 0), P(i + 1, side * T, 4.6), P(i, side * T, 4.6), R.CONCRETE, { ao: 0.5 }); if (ribs) g.quad(P(i, side * (T - 0.1), 4.1), P(i + 1, side * (T - 0.1), 4.1), P(i + 1, side * (T - 0.1), 4.4), P(i, side * (T - 0.1), 4.4), R.LAMP, glow); }
       g.quad(P(i, T, 4.6), P(i + 1, T, 4.6), P(i + 1, 5, 5.7), P(i, 5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, 5, 5.7), P(i + 1, 5, 5.7), P(i + 1, -5, 5.7), P(i, -5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, -5, 5.7), P(i + 1, -5, 5.7), P(i + 1, -T, 4.6), P(i, -T, 4.6), R.CONCRETE, { ao: 0.35 }); continue; }
     for (const side of [1, -1]) {
@@ -138,6 +152,31 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   for (let x = 258; x > 122; x -= 0.62) for (let k = 0; k < 3; k++) if (r() < 0.78 - k * 0.12) person(x + r() * 0.3, 2.95 + k * 0.28, -11.1 - k * 0.8 - r() * 0.3, true);
   for (let x = 14; x > -178; x -= 0.72) for (let k = 0; k < 3; k++) if (r() < 0.66) person(x + r() * 0.3, 2.95 + k * 0.28, -11.2 - k * 0.8, true);
 
+  // Harbour cargo transfer. A suspended service walk hangs from two red dock cranes.
+  for (const x of [468, 538]) {
+    for (const side of [-1, 1]) {
+      const z = side * 11.8;
+      g.box(x, 2.6, z, 3.6, 2.8, 3.6, R.CONCRETE);
+      g.box(x, 5.4, z, 1.8, 29, 1.8, R.ACC1);
+      for (const h of [11, 21, 31]) g.box(x, h, z, 2.05, 1.3, 2.05, R.HULL);
+      g.blob(x, 35, z, 0.36, 0.55, 0.36, R.RAIN, 8, 4, glow);
+      for (let k = -3; k <= 3; k++) {
+        if (!k) continue;
+        g.tube([[x, 32, z], [x + k * 10, 12, side * 10.1]], 0.095, R.METAL, 5);
+      }
+    }
+    g.box(x, 27, 0, 1.7, 1.4, 24, R.ACC1);
+    g.box(x, 13, 0, 3.6, 0.7, 26, R.CARBON);
+    for (const u of [-1.6, 1.6]) {
+      g.box(x + u, 16, 0, 0.28, 0.3, 24, R.ACC2);
+      for (let k = -12; k < 12; k += 3) {
+        g.tube([[x+u, 13.6, k], [x+u, 16, k+1.5], [x+u, 13.6, k+3]], 0.11, R.ACC2, 4);
+        g.box(x + u, 12.8, k + 1.5, 0.25, 0.2, 2.3, R.LAMP, glow);
+      }
+    }
+  }
+  for (const z of [-10.1, 10.1]) g.box(503, 11.4, z, 134, 0.85, 1.25, R.METAL);
+
   // ---- lamps along the quay
   for (let x = 580; x > -190; x -= 40) { g.box(x, 2.7, -10.6, 0.28, 13.8, 0.28, R.METAL); g.box(x, 16.3, -8.9, 0.22, 0.22, 3.6, R.METAL); g.box(x, 16.0, -7.4, 1.7, 0.34, 0.9, R.METAL); g.quad([x - 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.05], [x - 0.75, 15.97, -7.05], R.LAMP, glow); }
   for (let x = 560; x > -190; x -= 20) { g.box(x, 2.7, 14.6, 0.12, 4.2, 0.12, R.METAL); g.blob(x, 7.1, 14.6, 0.27, 0.27, 0.27, R.LAMP, 8, 5, glow); }
@@ -160,6 +199,19 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   function house(x: number, y: number, w: number, d: number, h: number, seed: number, rot = 0) {
     const base = Math.min(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => groundH(x + (a * w) / 2, y + (b * d) / 2))) - 0.5, top = Math.max(groundH(x, y), base + 0.5) + h, tall = top - base, wall = walls[Math.floor(seed * 97) % 4], roof = seed * 31 % 1 < 0.78 ? R.ROOF : R.ROOF2;
     g.at(x, base, -y, rot); g.box(0, 0, 0, w, tall, d, wall, { layer: 'facade', seed, aoBase: 0.72, ao: 1, noTop: true });
+    const street = nearest(x, y);
+    if (street.d < 47) {
+      const dx = street.p.x - x, dz = y - street.p.y;
+      const side = Math.abs(dx) > Math.abs(dz);
+      const face = side ? Math.sign(dx) * Math.PI/2 : dz > 0 ? 0 : Math.PI;
+      g.at(0,0,0,face); g.at(0,0,(side ? w : d)/2);
+      frontage(g, side ? d : w, tall, seed);
+      g.pop(); g.pop();
+      if (seed > 0.65) {
+        g.box(-w*0.23,tall,0,0.09,5.7,0.09,R.METAL);
+        for (let j=0;j<3;j++) g.box(-w*0.23,tall+4.7+j*0.4,0,2-j*0.38,0.065,0.08,R.METAL);
+      }
+    }
     const o = 0.35, X = w / 2 + o, Z = d / 2 + o, T = tall;
     if (seed * 57 % 1 < 0.76) { const k = Math.min(w, d) * 0.3, alongX = w > d;
       if (alongX) { g.quad([-X, T - 0.1, Z], [X, T - 0.1, Z], [X, T + k, 0], [-X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); g.quad([X, T - 0.1, -Z], [-X, T - 0.1, -Z], [-X, T + k, 0], [X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); for (const s of [1, -1]) g.tri([s * w / 2, T - 0.1, d / 2], [s * w / 2, T - 0.1, -d / 2], [s * w / 2, T + k - 0.1, 0], wall); }
@@ -168,7 +220,13 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     } else { g.box(0, T, 0, w + 0.5, 0.5, d + 0.5, R.LIGHTMETAL, { top: R.LIGHTMETAL }); g.box(w * 0.15, T + 0.5, 0, w * 0.35, 1.9, d * 0.4, wall); }
     g.pop();
   }
-  for (let x = 640; x > 268;) { const w = 15 + r() * 9; house(x - w / 2, 47, w - 0.2, 14, 12 + Math.floor(r() * 4) * 3.2, r()); x -= w; }
+  // Leave the easternmost lot open where Harbour Gate runs beside the waterfront.
+  // Consume the lot's seed either way so the rest of the city stays in place.
+  for (let x = 640; x > 268;) {
+    const w = 15 + r() * 9, h = 12 + Math.floor(r() * 4) * 3.2, seed = r();
+    if (x < 636 - WALL - 1.5) house(x - w / 2, 47, w - 0.2, 14, h, seed);
+    x -= w;
+  }
   // market arcade below the old town
   for (let k = 0; k < 26; k++) { const x = 236 - k * 15; if (x < -170) break; g.at(x, 2.6, -42); g.box(0, 0, -2, 15, 4.6, 7, R.WALL2, { seed: 0.31 }); for (let a = -1; a <= 1; a++) { g.box(a * 4.8, 0.1, 1.52, 3.4, 3.2, 0.06, R.GLASS); } g.quad([-7.5, 3.6, 4.4], [7.5, 3.6, 4.4], [7.5, 4.4, 1.5], [-7.5, 4.4, 1.5], k % 3 ? R.ACC1 : R.ACC2); g.box(0, 4.6, -2, 15.2, 0.4, 7.4, R.LIGHTMETAL); g.pop(); }
   for (let y = 58; y < 470; y += 13.5) for (let x = -650; x < 760; ) {

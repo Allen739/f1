@@ -3,12 +3,27 @@ import { open, URL_BASE } from './look.mjs';
 const kind = process.argv[2] ?? 'gl'; let bad = 0;
 const ok = (name, pass, got = '') => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : JSON.stringify(got)); };
 const { browser, page, problems } = await open(kind, '1280x720');
-await page.goto(URL_BASE + '?fixed'); await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Saltline', null, { timeout: 60000 });
+await page.goto(URL_BASE + '?fixed'); await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Aftergrid', null, { timeout: 60000 });
 await page.waitForTimeout(250);
 const ev = (f) => page.evaluate(f), key = (k) => page.keyboard.press(k), wait = (ms) => page.waitForTimeout(ms);
 let a = await ev(() => { const m = document.querySelector('.menu'), h = document.querySelector('.hud'), c = document.querySelector('canvas'); return { role: m.getAttribute('role'), modal: m.getAttribute('aria-modal'), label: document.getElementById(m.getAttribute('aria-labelledby'))?.textContent, focus: document.activeElement?.dataset?.a, hud: h.getAttribute('aria-hidden'), canvas: c.getAttribute('aria-hidden'), desc: document.getElementById(c.getAttribute('aria-describedby'))?.textContent?.length > 40 }; });
-ok('title is a labelled modal dialog with focus on the primary action', a.role === 'dialog' && a.modal === 'true' && a.label === 'SALTLINE' && a.focus === 'start', a);
+ok('title is a labelled modal dialog with focus on the primary action', a.role === 'dialog' && a.modal === 'true' && a.label === 'AFTERGRID' && a.focus === 'start', a);
 ok('race view and HUD are hidden from assistive tech while the dialog is open', a.hud === 'true' && a.canvas === 'true' && a.desc, a);
+for (const [action, values] of [['difficulty', ['Elite', 'Club', 'Pro']], ['light', ['Sunset', 'Night', 'Day', 'Cycle']]]) {
+  for (const value of values) {
+    await page.click(`button[data-a="${action}"]`);
+    const actual = await page.evaluate(k => ({
+      stored: JSON.parse(localStorage.getItem('aftergrid'))[k],
+      label: document.querySelector(`button[data-a="${k}"]`).textContent,
+      running: window.saltline.isRunning()
+    }), action);
+    ok(`${action} selects and saves ${value}`, actual.stored === value && actual.label.endsWith(value) && !actual.running, actual);
+  }
+}
+await page.focus('button[data-a="start"]');
+await page.click('[data-a="angle"]');
+ok('title cycles to a profile view', await ev(() => document.querySelector('[data-a="angle"]').textContent.includes('Profile') && document.querySelectorAll('.route path').length === 3));
+await page.focus('button[data-a="start"]');
 let inside = true;
 for (let i = 0; i < 22; i++) { await key('Tab'); if (!(await ev(() => !!document.activeElement?.closest('.menu')))) inside = false; }
 ok('Tab never leaves the dialog', inside); await page.keyboard.press('Shift+Tab'); ok('Shift+Tab stays in too', await ev(() => !!document.activeElement?.closest('.menu')));
@@ -43,5 +58,13 @@ await ev(() => { const g = window.saltline; g.state.auto = true; g.act('race'); 
 await page.waitForFunction(() => window.saltline.session.phase === 'done', null, { timeout: 30000 }).catch(() => {}); await wait(200);
 a = await ev(() => { const m = document.querySelector('.menu'), t = m.querySelector('table.results'); return { phase: window.saltline.session.phase, label: m.querySelector('h1')?.textContent, rows: t?.querySelectorAll('tbody tr').length, heads: [...(t?.querySelectorAll('thead th') ?? [])].map((x) => x.textContent + ':' + x.getAttribute('scope')), caption: t?.querySelector('caption')?.textContent, capHidden: getComputedStyle(t.querySelector('caption')).display, focus: document.activeElement?.dataset?.a }; });
 ok('results dialog holds a captioned, headed classification table with focus on Race again', a.phase === 'done' && a.label === 'CLASSIFICATION' && a.rows === 8 && a.heads.join('|') === 'Pos:col|Driver:col|Time:col|Best lap:col' && a.caption === 'Race classification' && a.focus === 'restart', a);
+a = await ev(() => { const saved = JSON.parse(localStorage.getItem('aftergrid.career') ?? 'null'), r = document.querySelector('.reward'), s = document.querySelector('table.standings'); return { r: !!r, cls: r?.className, medal: r?.querySelector('.medal b')?.textContent, take: r?.querySelector('.take')?.textContent, rows: s?.querySelectorAll('tbody tr').length, me: !!s?.querySelector('tr.me'), cap: s?.querySelector('caption')?.textContent, saved }; });
+ok('results show the reward and a saved championship table', a.r && a.rows === 8 && a.me && a.cap === 'Championship standings' && a.saved && a.saved.races === 1 && a.medal === String(a.saved.bestPlace) && a.take.includes(`+${a.saved.points[0]} pts`) && a.take.includes(`${a.saved.credits.toLocaleString('en-US')} cr`) && (a.saved.bestPlace === 1) === a.cls.includes('win'), a);
+await page.click('[data-a="title"]'); await wait(200);
+a = await ev(() => ({ label: document.querySelector('.menu h1')?.textContent, line: document.querySelector('.careerline')?.textContent, saved: localStorage.getItem('aftergrid.career') }));
+ok('title summarises the championship', a.label === 'AFTERGRID' && /Championship P\d/.test(a.line ?? '') && a.line.includes(`${JSON.parse(a.saved).wins} win`) && /1 race/.test(a.line) && !!a.saved, a);
+await page.reload(); await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Aftergrid', null, { timeout: 60000 }); await wait(200);
+a = await ev(() => ({ line: document.querySelector('.careerline')?.textContent, saved: JSON.parse(localStorage.getItem('aftergrid.career') ?? 'null') }));
+ok('career survives a reload from localStorage', /Championship P\d/.test(a.line ?? '') && /1 race/.test(a.line) && a.saved?.races === 1, a);
 const p = [...new Set(problems.filter((x) => !/No available|WebGL2 backend/.test(x)))]; ok('no errors or warnings', !p.length, p.slice(0, 3));
 console.log(bad ? `${bad} FAILED` : 'all passed'); await browser.close(); if (bad) process.exit(1);

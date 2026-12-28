@@ -2,55 +2,90 @@ import * as THREE from 'three/webgpu';
 import { clamp, lerp } from '../core/maths.ts';
 import { ROLE as R, ROLES } from './roles.ts';
 
-export type Mood = { ink: string; shade: string; shadeMix: number; sun: [az: number, el: number, on: number]; disc: [az: number, el: number]; fog: [string, string]; fogD: number; sky: string[]; sea: string[]; win: string; lamp: number; pal: Record<string, string> };
+/**
+ * One hour of a Port Maren evening. Colours are authored as sRGB for readability and linearised when they reach the
+ * shaders. Lighting is described with the sun colour and strength, a sky/ground ambient pair, haze, and how far the
+ * street lamps and windows have come on.
+ */
+export type Mood = {
+  ink: string; shade: string; shadeMix: number;
+  sun: [az: number, el: number, on: number]; disc: [az: number, el: number];
+  sunCol: string; sunPow: number; skyAmb: string; gndAmb: string;
+  fog: [string, string]; fogD: number; sky: string[]; sea: string[]; win: string; lamp: number; pal: Record<string, string>;
+};
 export type Time = 'golden' | 'dusk' | 'night';
-/** main, accent, third colour */
+/** main, accent, third colour. Kept in step with the privateer teams in rivals/teams.ts. */
 export const LIVERIES: [string, string, string][] = [
-  ['#F0342A', '#FFF6E2', '#22205A'], ['#0B7E64', '#FFC22E', '#FFF6E2'], ['#FFB81A', '#2B2560', '#FFF6E2'], ['#2FB0EC', '#FFFFFF', '#22307A'],
-  ['#3A45B0', '#FF6A95', '#FFF6E2'], ['#FBF5E6', '#10AFA6', '#2B2560'], ['#3A3560', '#CDEB45', '#FBF5E6'], ['#FF86AC', '#8A1748', '#FFF6E2'],
+  ['#F0342A', '#FFF3DC', '#1D1B4E'], ['#0B7E64', '#F7BA2C', '#FFF3DC'], ['#FFB81A', '#23204F', '#FFF3DC'], ['#2FB0EC', '#FFFFFF', '#1D2A6B'],
+  ['#3A45B0', '#FF6A95', '#FFF3DC'], ['#FBF5E6', '#0FA39B', '#23204F'], ['#3C3866', '#CDEB45', '#FBF5E6'], ['#FF86AC', '#7A1238', '#FFF3DC'],
 ];
-/** Three hours of a Port Maren evening. Direct light direction stays put; colour, shadow tint and strength, sun disc, haze and lamps move. */
+
+/** White City: sun-bleached Mediterranean plaster, pastel shutters, a warm peach-to-periwinkle sky and sea haze. */
+const WHITE_CITY: Record<string, string> = {
+  ROAD: '#8C8890', PAINT: '#FBF7F0', KERB_A: '#E8402E', KERB_B: '#FBF7F0', CONCRETE: '#EAE4DB', QUAY: '#E2DAD0',
+  GRASS: '#D5D2BE', FAR1: '#D9CFCB', FAR2: '#DDD3D2', WALL1: '#F6F1E9', WALL2: '#FAF6EF', WALL3: '#EFE8DE', WALL4: '#F3ECE4',
+  ROOF: '#E9DFD4', ROOF2: '#E2D9CF', GLASS: '#7C8296', TREE: '#C3CBB0', TREE2: '#D0D4BC', TRUNK: '#C9B49E',
+  METAL: '#6E6C78', LIGHTMETAL: '#F6F2EC', ACC1: '#E8402E', ACC2: '#F7B32B', ACC3: '#1C8E9A', TYRE: '#2A2933', CARBON: '#33323E',
+  SKIN: '#E3C2A8', HULL: '#FBF8F2', LAMP: '#FFF6E0', RAIN: '#FF3426', STONE: '#D6CCC2', SHUTTER: '#D8D2C8',
+};
+const pal = () => ({ ...WHITE_CITY });
+
+/** Golden hour, sunset and deep blue night. Direct sun direction shifts only a little so shadows stay coherent. */
 export const MOODS: Record<Time, Mood> = {
   golden: {
-    ink: '#2B1B52', shade: '#7A63C8', shadeMix: 0.62, sun: [48, 30, 1], disc: [21, 9], fog: ['#FFE39A', '#BFEBDD'], fogD: 2300, win: '#7FA9B8', lamp: 0,
-    sky: ['#FFF7D0', '#FFDF8A', '#FFE9B4', '#BDEBDC', '#7FD8DB', '#4FC3D3'], sea: ['#17B3B8', '#0B9BAA', '#FFF0B0', '#63D3CC'],
-    pal: { ROAD: '#F1C9B4', PAINT: '#FFFDF2', KERB_A: '#F4472F', KERB_B: '#FFFDF2', CONCRETE: '#FFF0D8', QUAY: '#FFD48E', GRASS: '#7CCB7A', FAR1: '#7CCFAE', FAR2: '#9FC9DE', WALL1: '#FFC98E', WALL2: '#FFF3CE', WALL3: '#FF9583', WALL4: '#FFC043', ROOF: '#EF5636', ROOF2: '#E0764C', GLASS: '#3FA3B4', TREE: '#2FA36F', TREE2: '#66C37A', TRUNK: '#B8703F', METAL: '#5B4C92', LIGHTMETAL: '#FFF8E6', ACC1: '#F4472F', ACC2: '#FFC61F', ACC3: '#0E9AA2', TYRE: '#43346F', CARBON: '#4F3F80', SKIN: '#F5AE80', HULL: '#FFFDF2', LAMP: '#FFFDF2', RAIN: '#FF4A36', STONE: '#EDB07C', SHUTTER: '#2FA0A0' },
+    ink: '#2B2A40', shade: '#6A6E9E', shadeMix: 0.5, lamp: 0, win: '#FFD08A', sun: [50, 15, 1], disc: [20, 6.5],
+    sunCol: '#FFD09A', sunPow: 2.0, skyAmb: '#A9BCE8', gndAmb: '#D3AE98',
+    fog: ['#FFD3A2', '#DED3E2'], fogD: 2600,
+    sky: ['#FFF6E2', '#FFCB88', '#FFCBA2', '#E9C6D2', '#A3BEEA', '#6B9DE2'],
+    sea: ['#1C93B4', '#0F6C96', '#FFC98C', '#8FCBD6'], pal: pal(),
   },
   dusk: {
-    ink: '#2B1C4E', shade: '#5F4FA8', shadeMix: 0.6, sun: [48, 30, 0.72], disc: [24, 1.2], fog: ['#FFB79A', '#B493CC'], fogD: 1500, win: '#FFE27A', lamp: 0.32,
-    sky: ['#FFF0B8', '#FFC58E', '#FBA08C', '#E48AA4', '#B484BE', '#8C7AC2'], sea: ['#8C78BE', '#7466B2', '#FFD29A', '#B49AD2'],
-    pal: { ROAD: '#A890B8', PAINT: '#FFF1E4', KERB_A: '#F0506A', KERB_B: '#FFF1E4', CONCRETE: '#F1C4C2', QUAY: '#DFA2AE', GRASS: '#7C9AA8', FAR1: '#9A7EBC', FAR2: '#C392B8', WALL1: '#F8BDAE', WALL2: '#FFD9BE', WALL3: '#EE8896', WALL4: '#F6A878', ROOF: '#D4567A', ROOF2: '#B8688E', GLASS: '#7A74B4', TREE: '#5C86A0', TREE2: '#7E9CAE', TRUNK: '#8E6490', METAL: '#584C8A', LIGHTMETAL: '#FFE6DC', ACC1: '#F0506A', ACC2: '#FFC45A', ACC3: '#3E8FB4', TYRE: '#3E3264', CARBON: '#483A70', SKIN: '#E89A8C', HULL: '#FFF1E8', LAMP: '#FFF4C0', RAIN: '#FF4A46', STONE: '#B886A4', SHUTTER: '#5C8EB4' },
+    ink: '#2B2A40', shade: '#6A6E9E', shadeMix: 0.5, lamp: 0.38, win: '#FFC46C', sun: [56, 9, 1], disc: [24, 0.4],
+    sunCol: '#FF7C6E', sunPow: 1.15, skyAmb: '#7772C6', gndAmb: '#86588E',
+    fog: ['#FF9E86', '#A58AC0'], fogD: 1350,
+    sky: ['#FFE6B8', '#FF9F72', '#F07C86', '#B26CA8', '#6E5CAE', '#3F4596'],
+    sea: ['#4A4C96', '#34387E', '#FF9F72', '#8A72B4'], pal: pal(),
   },
   night: {
-    ink: '#0B1536', shade: '#16305E', shadeMix: 0.74, sun: [48, 30, 0], disc: [24, 13], fog: ['#2A5C78', '#1F4A6C'], fogD: 1800, win: '#FFE57A', lamp: 1,
-    sky: ['#FFF8DC', '#2F6A86', '#275C7C', '#205070', '#1A4364', '#153758'], sea: ['#1C4E70', '#174262', '#FFE57A', '#3A7E98'],
-    pal: { ROAD: '#A4B4C0', PAINT: '#FFFDF0', KERB_A: '#F4584C', KERB_B: '#FFFDF0', CONCRETE: '#D9E2DC', QUAY: '#B0C4BE', GRASS: '#6AA08C', FAR1: '#4A86A0', FAR2: '#5C98AE', WALL1: '#F6D3A8', WALL2: '#FFE9BC', WALL3: '#EE9A88', WALL4: '#F2BC74', ROOF: '#C8626A', ROOF2: '#A87482', GLASS: '#3E6C90', TREE: '#58A08E', TREE2: '#7CB890', TRUNK: '#8A7A84', METAL: '#54688C', LIGHTMETAL: '#F2F4EA', ACC1: '#F4584C', ACC2: '#FFCB48', ACC3: '#2FA0A6', TYRE: '#38406A', CARBON: '#404A74', SKIN: '#F0AE8C', HULL: '#FFFDF4', LAMP: '#FFFCE0', RAIN: '#FF4A40', STONE: '#8CA0A8', SHUTTER: '#4C9AA8' },
+    ink: '#0B1230', shade: '#31407A', shadeMix: 0.5, lamp: 1, win: '#FFC46C', sun: [40, 40, 0], disc: [26, 13],
+    sunCol: '#8FA8FF', sunPow: 0.1, skyAmb: '#33449A', gndAmb: '#232758',
+    fog: ['#22306E', '#1B275E'], fogD: 1550,
+    sky: ['#F4F2FF', '#2C3C80', '#222F6C', '#19245A', '#121A48', '#0C1238'],
+    sea: ['#162766', '#0F1A52', '#FFCB7A', '#344E9E'], pal: pal(),
   },
 };
+
 const parse = (h: string): [number, number, number] => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const hex = (c: number[]) => '#' + c.map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
 const mixHex = (a: string, b: string, t: number) => { const A = parse(a), B = parse(b); return hex([lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t)]); };
-/** Two times of day in one, in the same shape the shaders already take. */
+
+/** Two times of day in one, in the same shape the shaders take. */
 export function blendMood(a: Mood, b: Mood, t: number): Mood {
   if (t <= 0) return a; if (t >= 1) return b;
-  const pal: Record<string, string> = {}; for (const k of Object.keys(a.pal)) pal[k] = mixHex(a.pal[k], b.pal[k], t);
+  const out: Record<string, string> = {}; for (const k of Object.keys(a.pal)) out[k] = mixHex(a.pal[k], b.pal[k], t);
   const list = (x: string[], y: string[]) => x.map((h, i) => mixHex(h, y[i], t)), n = (x: number, y: number) => lerp(x, y, t);
   return {
     ink: mixHex(a.ink, b.ink, t), shade: mixHex(a.shade, b.shade, t), shadeMix: n(a.shadeMix, b.shadeMix),
     sun: [n(a.sun[0], b.sun[0]), n(a.sun[1], b.sun[1]), n(a.sun[2], b.sun[2])], disc: [n(a.disc[0], b.disc[0]), n(a.disc[1], b.disc[1])],
+    sunCol: mixHex(a.sunCol, b.sunCol, t), sunPow: n(a.sunPow, b.sunPow), skyAmb: mixHex(a.skyAmb, b.skyAmb, t), gndAmb: mixHex(a.gndAmb, b.gndAmb, t),
     fog: [mixHex(a.fog[0], b.fog[0], t), mixHex(a.fog[1], b.fog[1], t)], fogD: n(a.fogD, b.fogD),
-    sky: list(a.sky, b.sky), sea: list(a.sea, b.sea), win: mixHex(a.win, b.win, t), lamp: n(a.lamp, b.lamp), pal,
+    sky: list(a.sky, b.sky), sea: list(a.sea, b.sea), win: mixHex(a.win, b.win, t), lamp: n(a.lamp, b.lamp), pal: out,
   };
 }
+
+/** sRGB hex to the vector the shader lights. Kept as readable sRGB for everything outside the materials. */
 export const rgb = (h: string) => { const n = parseInt(h.slice(1), 16); return new THREE.Vector3((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+/** The same colour in linear working space, where the white-city lighting is mixed. */
+export const linear = (h: string) => { const v = rgb(h); return v.set(v.x ** 2.2, v.y ** 2.2, v.z ** 2.2); };
+
 const rad = Math.PI / 180;
 /** Direction in the drawn world. az is degrees left of due west, the way the quay straight runs. */
 export const direction = (az: number, el: number) => new THREE.Vector3(-Math.cos(az * rad) * Math.cos(el * rad), Math.sin(el * rad), Math.sin(az * rad) * Math.cos(el * rad));
 
-/** Lit colours, then the same slots in shadow. */
+/** Linear palette slots, laid out for the shaders. The second half mirrors the first for older callers. */
 export function paletteOf(m: Mood) {
-  const out = Array.from({ length: ROLES * 2 }, () => new THREE.Vector3(1, 0, 1)), tint = new THREE.Vector3(1, 1, 1).lerp(rgb(m.shade), m.shadeMix).multiplyScalar(1.02);
-  const set = (i: number, hex: string) => { out[i].copy(rgb(hex)); out[i + ROLES].copy(out[i]).multiply(tint); };
+  const out = Array.from({ length: ROLES * 2 }, () => new THREE.Vector3(1, 0, 1));
+  const set = (i: number, hex: string) => { const c = linear(hex); out[i].copy(c); out[i + ROLES].copy(c); };
   for (const [k, v] of Object.entries(m.pal)) set((R as Record<string, number>)[k], v);
   LIVERIES.forEach((c, t) => c.forEach((h, k) => set(R.CAR0 + t * 3 + k, h)));
   return out;

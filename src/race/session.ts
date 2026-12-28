@@ -13,6 +13,7 @@ export type Lap = { time: number; sectors: number[] };
 export type News = { kind: 'go' | 'lap' | 'sector' | 'info'; text: string; good?: boolean };
 export type Racer = {
   car: Car; driver: Driver; team: number; name: string; colour: string;
+  stalled: number; penalty: number; passSide: number; passUntil: number;
   basePace: number; baseOffset: number; nerve: number; lineOffset: number;
   prevS: number; dist: number; lastLap: number; laps: number[]; best: number | null; finished: boolean; finishTime: number;
 };
@@ -33,7 +34,9 @@ export class Session {
   /** Best lap before this visit, if one was saved. Shown as BEST and used for the very first ghost delta. */
   allTime: Lap | null = null; allTimeTrace: Float32Array | null = null; onRecord?: (lap: Lap, trace: Float32Array) => void;
   /** Three-lap race with seven rivals. Free practice leaves it off and uses the single sparring car. */
+  difficulty: 'Club' | 'Pro' | 'Elite' = 'Pro';
   raceOn = false; readonly raceLaps = 3; position = 1; /** Metres to the car directly ahead in a race; null when leading or not racing. */ interval: number | null = null;
+  private active: Car[] = [];
   field: Car[] = []; rivals: Car[] = []; rivalColours: string[] = []; readonly racers: Racer[] = [];
   private prev = 0; private travelled = 0; private lineOffset = 10; private trace: Float32Array; private bestTrace: Float32Array | null = null; private lastCell = 0; private idle: Controls = { steer: 0, throttle: 0, brake: 1 };
 
@@ -50,7 +53,7 @@ export class Session {
       for (let i = 0; i < RIVAL_STYLE.length; i++) {
         const st = RIVAL_STYLE[i], team = TEAMS[i + 1], car = new Car(this.circuit), driver = new Driver(this.circuit, this.line);
         driver.offset = st.offset; this.rivals.push(car); this.rivalColours.push(team.colour);
-        this.racers.push({ car, driver, team: i + 1, name: st.name, colour: team.colour, basePace: st.pace, baseOffset: st.offset, nerve: st.nerve, lineOffset: 0, prevS: 0, dist: 0, lastLap: 0, laps: [], best: null, finished: false, finishTime: 0 });
+        this.racers.push({ stalled: 0, penalty: 0, passSide: 0, passUntil: 0, car, driver, team: i + 1, name: st.name, colour: team.colour, basePace: st.pace, baseOffset: st.offset, nerve: st.nerve, lineOffset: 0, prevS: 0, dist: 0, lastLap: 0, laps: [], best: null, finished: false, finishTime: 0 });
       }
       this.field = [this.player, ...this.rivals];
     }
@@ -60,16 +63,18 @@ export class Session {
   practice(spar = true) { this.raceOn = false; this.sparOn = spar; this.grid(); }
   /** Back to the grid, waiting for the lights. Clears every record from the previous run; all-time bests stay. */
   grid() {
+    this.robot.reset(); this.pilot.reset();
+    for (const r of this.racers) r.driver.reset();
     this.phase = 'grid'; this.lights = 0; this.wait = 0;
     this.lapTime = this.time = this.travelled = this.lap = 0; this.laps = []; this.sectors = []; this.delta = null; this.top = 0; this.revs = 4000; this.gap = 0; this.interval = null;
     if (this.raceOn && this.racers.length) {
       const slots = [0, 1, 2, 3, 4, 6, 7], put = (car: Car, slot: number) => car.place(-12 - slot * 9, slot % 2 === 0 ? 3 : -3);
       put(this.player, 5); this.spar.place(4, 3);
       this.racers.forEach((r, i) => {
-        put(r.car, slots[i]); r.lineOffset = this.behind(r.car.centre.s); r.prevS = r.car.centre.s; r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0;
+        put(r.car, slots[i]); r.penalty = r.stalled = r.passSide = r.passUntil = 0; r.lineOffset = this.behind(r.car.centre.s); r.prevS = r.car.centre.s; r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0;
         r.driver.offset = r.baseOffset; r.driver.pace = r.basePace;
       });
-      this.position = 6;
+      this.active = this.field.slice(); this.position = 6;
     } else {
       this.player.place(-10, -3); this.spar.place(4, 3); this.position = 1;
       this.racers.forEach((r) => { r.driver.offset = r.baseOffset; r.driver.pace = r.basePace; });
@@ -80,9 +85,21 @@ export class Session {
   }
   /** Metres from the car back to the start line; only cars on the grid (just behind it) start with any offset. */
   private behind(s: number) { const L = this.circuit.length, d = ((L - (s % L)) % L); return d < 140 ? d : 0; }
-  /** Put the car back in the middle of the road where it is, with a time penalty on the lap. */
+  /** Everyone rejoins at their own distance, with a clear lane and the same penalty. */
+  private repair(car: Car) {
+    const s = car.centre.s, L = this.circuit.length;
+    const lane = [0, 3, -3, 5.8, -5.8].find(off => !this.raceOn || this.active.every(other => {
+      if (other === car) return true;
+      let gap = other.centre.s - s; gap -= Math.round(gap / L) * L;
+      return gap > 7 || gap < -7 - Math.max(0, other.vx - 8) * 0.45 || Math.abs(other.centre.lat - off) > 2.7;
+    }));
+    if (lane === undefined) return false;
+    car.place(s, lane, 8);
+    return true;
+  }
   recover() {
-    if (this.phase !== 'drive') return; const s = this.player.centre.s; this.player.place(s, 0, 8);
+    if (this.phase !== 'drive' || this.awaitingClassification) return;
+    if (!this.repair(this.player)) { this.news.push({ kind: 'info', text: 'Traffic nearby · try again' }); return; }
     this.lapTime += RECOVER_PENALTY; this.news.push({ kind: 'info', text: `Recovered  +${RECOVER_PENALTY} s` });
   }
 
@@ -95,48 +112,75 @@ export class Session {
       if (this.wait > 5 * 0.55 + 0.9) {
         this.phase = 'drive'; this.lights = 0; this.news.push({ kind: 'go', text: 'GO!' });
         for (const r of this.racers) { r.prevS = r.car.centre.s; r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0; }
-        this.news.push({ kind: 'info', text: '3 laps · 8 cars' });
+        if (this.raceOn) this.news.push({ kind: 'info', text: '3 laps · 8 cars' });
       }
       return;
     }
     if (this.phase !== 'drive') return;
-    this.time += STEP; this.lapTime += STEP;
+    this.time += STEP; if (!this.awaitingClassification) this.lapTime += STEP;
+    // A classified car leaves the active field. If the player has time penalties,
+    // chasers can still beat the corrected finish time by crossing during that interval.
+    if (this.awaitingClassification) {
+      this.stepRace(input);
+      this.classify();
+      return;
+    }
     if (this.raceOn) this.stepRace(input); else this.stepPractice(input);
     this.clock();
-    if (this.raceOn && this.phase === 'drive' && this.laps.length >= this.raceLaps) {
-      this.phase = 'done';
-      const place = this.results().find((r) => r.isPlayer)?.place ?? this.position;
-      this.news.push({ kind: 'info', text: `Finished  P${place}` });
-    }
+    if (this.raceOn) this.updatePosition();
+    if (this.awaitingClassification) this.classify();
+  }
+
+  get awaitingClassification() { return this.raceOn && this.laps.length >= this.raceLaps; }
+  private classify() {
+    const corrected = this.laps.reduce((sum, lap) => sum + lap.time, 0);
+    if (this.time < corrected && this.racers.some(r => !r.finished && this.time + r.penalty < corrected)) return;
+    this.phase = 'done';
+    this.position = this.results().find(r => r.isPlayer)!.place;
+    this.news.push({ kind: 'info', text: `Finished  P${this.position}` });
   }
 
   private stepPractice(input: Controls) {
     const p = this.player; this.gap = this.toSpar();
     p.wake = this.sparOn ? wakeOf(p, this.spar) : 0; p.step(this.aids.steering ? { ...input, steer: laneHelp(p, input.steer) } : input, this.aids); this.revs = p.rpm; this.top = Math.max(this.top, p.kmh);
     if (this.sparOn) { // stays in sight: waits when far ahead, pushes when behind
-      const g = this.gap; this.robot.pace = g > 0 ? 0.945 - 0.2 * smooth(70, 220, g) : 0.96; this.spar.wake = wakeOf(this.spar, p) * 0.5; this.spar.step(this.robot.drive(this.spar, STEP), AIDS_ON);
+      const g = this.gap; this.robot.pace = g > 0 ? 0.975 - 0.1 * smooth(100, 260, g) : 0.99; this.spar.wake = wakeOf(this.spar, p) * 0.5; this.spar.step(this.robot.drive(this.spar, STEP), AIDS_ON);
     }
   }
 
   private stepRace(input: Controls) {
     const p = this.player, L = this.circuit.length;
-    // Two-way slipstream: every car looks for the nearest car ahead of it.
-    for (const car of this.field) {
-      let w = 0; for (const other of this.field) if (other !== car) w = Math.max(w, wakeOf(car, other)); car.wake = w;
+    const active = this.active;
+    active.length = 0;
+    if (!this.awaitingClassification) active.push(p);
+    for (const r of this.racers) if (!r.finished) active.push(r.car);
+    // All cars use the same wake and physical contact rules.
+    for (const car of active) {
+      let w = 0; for (const other of this.active) if (other !== car) w = Math.max(w, wakeOf(car, other)); car.wake = w;
     }
-    p.step(this.aids.steering ? { ...input, steer: laneHelp(p, input.steer) } : input, this.aids);
-    for (const r of this.racers) { this.thinkRacer(r); r.car.step(r.driver.drive(r.car, STEP), AIDS_ON); }
-    collideField(this.field);
+    // Make every decision from the same snapshot, independent of grid order.
+    for (const r of this.racers) if (!r.finished) this.thinkRacer(r);
+    if (!this.awaitingClassification) p.step(this.aids.steering ? { ...input, steer: laneHelp(p, input.steer) } : input, this.aids);
+    for (const r of this.racers) if (!r.finished) r.car.step(r.driver.drive(r.car, STEP), AIDS_ON);
+    collideField(active);
     for (const r of this.racers) {
+      if (r.finished) continue;
       const s = r.car.centre.s; let ds = s - r.prevS; ds -= Math.round(ds / L) * L; r.prevS = s; r.dist += ds;
+      // A spun car must not sit across the racing line for the rest of the race.
+      r.stalled = ds < STEP * 1.5 && this.time > 2 ? r.stalled + STEP : 0;
+      if (!r.finished && r.stalled > 2.5 && this.repair(r.car)) {
+        r.stalled = r.passUntil = 0; r.driver.reset(); r.penalty += RECOVER_PENALTY;
+      }
       const prog = r.dist - r.lineOffset;
       while (prog >= (r.laps.length + 1) * L && r.laps.length < this.raceLaps) {
-        const over = prog - (r.laps.length + 1) * L, cross = this.time - over / Math.max(r.car.speed, 6), lt = Math.max(0, cross - r.lastLap);
+        const over = prog - (r.laps.length + 1) * L, cross = this.time + r.penalty - clamp(over / Math.max(ds, 1e-6)) * STEP, lt = Math.max(0, cross - r.lastLap);
         r.laps.push(lt); r.lastLap = cross; if (r.best === null || lt < r.best) r.best = lt;
         if (r.laps.length >= this.raceLaps) { r.finished = true; r.finishTime = cross; }
       }
     }
     this.revs = p.rpm; this.top = Math.max(this.top, p.kmh);
+  }
+  private updatePosition() {
     const mine = this.travelled - this.lineOffset; let ahead = 0, near = Infinity;
     for (const r of this.racers) { const d = r.dist - r.lineOffset - mine; if (d > 0) { ahead++; near = Math.min(near, d); } }
     this.position = 1 + ahead; this.interval = ahead ? near : null;
@@ -145,27 +189,57 @@ export class Session {
   /** Pick a line: pass the nearest car ahead, cover the one behind if brave enough. */
   private thinkRacer(r: Racer) {
     const car = r.car, drv = r.driver, L = this.circuit.length, myS = car.centre.s, myLat = car.centre.lat;
-    let target = r.baseOffset, block = 0, nearGap = 1e9, nearLat = 0;
-    for (const other of this.field) {
+    const line = this.circuit.at(this.line.off, myS + 5 + car.vx * 0.23);
+    let target = line + r.baseOffset * 0.42, front: Car | undefined, gap = 65;
+    let lo = -6, hi = 6, pressure = false;
+    for (const other of this.active) {
       if (other === car) continue;
-      const g = (((other.centre.s - myS) % L) + L) % L, lat = other.centre.lat - myLat;
-      if (g > 0.5 && g < 26 && g < nearGap) { nearGap = g; nearLat = lat; }
+      let d = other.centre.s - myS; d -= Math.round(d / L) * L;
+      const lat = other.centre.lat;
+      if (Math.abs(d) < 7.5 && Math.abs(lat - myLat) > 1) {
+        if (lat > myLat) hi = Math.min(hi, lat - 2.45);
+        else lo = Math.max(lo, lat + 2.45);
+      }
+      if (d > 0 && d < gap && Math.abs(lat - myLat) < 3.1) { front = other; gap = d; }
+      if (d < -7 && d > -24 && other.vx > car.vx) pressure = true;
     }
-    if (nearGap < 26) {
-      const otherLat = myLat + nearLat, roomL = 6.0 - otherLat, roomR = otherLat + 6.0;
-      if (Math.abs(nearLat) < 2.7) target = roomL >= roomR ? otherLat + 2.7 : otherLat - 2.7;
-      else target = otherLat + Math.sign(nearLat) * 1.3;
-      if (nearGap < 9 && Math.abs(nearLat) < 1.6) block = 1;
+    let cap = Infinity;
+    const closing = front ? Math.max(0, car.vx - front.vx) : 0;
+    const turn = this.circuit.at(this.line.k, myS + Math.max(15, car.vx * 0.65));
+    if (front && gap < 12 + closing * 1.25 + car.vx * 0.085) {
+      const lat = front.centre.lat, separation = myLat - lat;
+      // Commit to a side. Do not cross the leader's wake at the last moment.
+      if (this.time >= r.passUntil) {
+        const roomLeft = hi - lat, roomRight = lat - lo;
+        r.passSide = Math.abs(separation) > 0.8 ? Math.sign(separation)
+          : Math.min(roomLeft, roomRight) > 3 && Math.abs(turn) > 0.008 ? Math.sign(turn)
+          : roomLeft > roomRight ? 1 : -1;
+        r.passUntil = this.time + 0.85;
+      }
+      const side = gap < 8 && Math.abs(separation) > 0.7 ? Math.sign(separation) : r.passSide;
+      target = lat + side * 2.95;
+      const blocked = target > hi || target < lo;
+      if (blocked && gap > 12 && Math.abs(separation) < 1) {
+        target = lat - side * 2.95;
+        if (target >= lo && target <= hi) r.passSide = -side;
+      }
+      if (Math.abs(separation) < 2.35) {
+        const room = Math.max(0, gap - 6.3 - car.vx * 0.035);
+        const speed = Math.max(0, front.vx);
+        cap = Math.min(speed + room * 1.1, Math.sqrt(speed * speed + 32 * room));
+        if (gap < 6.5) cap = Math.max(0, speed - 3);
+      }
+    } else if (pressure && r.nerve > 0.5 && Math.abs(turn) > 0.005 && this.time > r.passUntil) {
+      target += Math.sign(turn) * r.nerve * 1.4;
     }
-    // A brave driver covers the inside when someone is right behind.
-    if (r.nerve > 0.6) for (const other of this.field) {
-      if (other === car) continue;
-      const g = (((myS - other.centre.s) % L) + L) % L, lat = other.centre.lat - myLat;
-      if (g > 0.5 && g < 9 && Math.abs(lat) < 1.4) { target = clamp(target + Math.sign(lat || r.baseOffset) * 0.9, -5.8, 5.8); break; }
-    }
-    drv.offset = ease(drv.offset, clamp(target, -5.9, 5.9), 2.8, STEP);
-    const rhythm = 1 + 0.012 * Math.sin(this.time * 0.23 + r.team * 1.7);
-    drv.pace = clamp(r.basePace * rhythm * (block ? 0.94 : 1) * (r.finished ? 0.72 : 1), 0.4, 1);
+    drv.speedCap = cap;
+    drv.offset = ease(drv.offset, (lo <= hi ? clamp(target, lo, hi) : myLat) - line, 3.6, STEP);
+    const rhythm = 1 + 0.004 * Math.sin(this.time * 0.23 + r.team * 1.7);
+    const pace = r.basePace + (this.difficulty === 'Club' ? -0.085 : this.difficulty === 'Elite' ? 0.007 : -0.017);
+    // An alternate line through a hairpin has less margin than the optimal arc.
+    const bend = smooth(0.006, 0.035, Math.abs(turn));
+    const caution = bend * smooth(0.5, 3.5, Math.abs(drv.offset)) * (0.14 - 0.05 * r.nerve);
+    drv.pace = clamp(pace * rhythm * (1 - 0.065 * car.damage - caution), 0.4, 1);
   }
 
   /** Metres to the sparring car, positive when it is ahead. */

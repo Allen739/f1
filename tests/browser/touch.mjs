@@ -13,7 +13,7 @@ for (const [name, width, height] of layouts) {
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text().slice(0, 500)); });
   page.on('pageerror', (e) => problems.push('PAGE ' + String(e).slice(0, 500)));
   await page.goto(URL_BASE + '?fixed&gl&touch');
-  await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Saltline', null, { timeout: 60000 });
+  await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Aftergrid', null, { timeout: 60000 });
   await page.waitForTimeout(300);
   const pageInfo = () => page.evaluate(() => ({ touch: document.body.classList.contains('touch'), scroll: document.documentElement.scrollWidth, w: innerWidth, pad: getComputedStyle(document.querySelector('.touchpad')).display, panel: (() => { const r = document.querySelector('.panel')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right }; })() }));
   let p = await pageInfo();

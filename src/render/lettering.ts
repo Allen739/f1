@@ -1,6 +1,7 @@
+import { TEAMS } from '../rivals/teams.ts';
 import * as THREE from 'three/webgpu';
 import { SIGNS } from './roles.ts';
-export const NUMBERS = [27, 8, 14, 31, 5, 62, 11, 44];
+export const NUMBERS = TEAMS.map(team => team.number);
 /** Board faces for the heavy braking zones, drawn in the left quarter of their row so they stay square-ish on a sign. */
 export const BOARDS = ['100', '50'];
 /** Rows of 128 px in the lettering texture: 0-7 signs, 8-15 car numbers, 16-17 braking boards. */

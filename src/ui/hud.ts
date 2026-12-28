@@ -21,9 +21,11 @@ export class Hud {
     this.root.innerHTML = `
       <div class="tl"><div class="box lap"><b data-t="lap">1</b><span data-t="lapLabel">LAP</span></div><div class="stack"><div class="box spd"><i>BEST</i><em data-t="best">–:––.–––</em></div><div class="box last"><i>LAST</i><em data-t="last">–:––.–––</em></div></div></div>
       <div class="tc box pos none"><b data-t="pos">1</b><span>/8</span><i>POS</i></div>
-      <div class="tr"><div class="box clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="box delta" data-t="delta"></div><div class="box gap" data-t="gap"></div></div>
+      <div class="tr"><div class="box clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="box delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="damage" data-t="damage" role="status"></div></div>
       <div class="bl box"><svg viewBox="0 0 320 ${H.toFixed(2)}" aria-hidden="true"><path d="${d}Z" class="edge"/><path d="${d}Z" class="road"/><path d="M${sx} ${sy - 8}V${sy + 8}" class="line"/></svg>${rivals}<div class="dot spar"></div><div class="dot you"></div></div>
       <div class="br"><div class="tyres" role="group" aria-label="Tyre temperatures">${'<i></i>'.repeat(4)}</div><div class="pedals"><i class="th" title="Throttle"></i><i class="bk" title="Brake"></i></div><div class="box dash"><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="revs"><i></i></div></div></div>
+      <div class="spotter" aria-hidden="true"><i></i><i></i></div>
+      <div class="next-turn" data-t="next"></div>
       <div class="lights" aria-label="Start lights">${'<i></i>'.repeat(5)}</div><div class="toasts" aria-live="polite" aria-atomic="false"></div><div class="tow">SLIPSTREAM</div><div class="meter" data-t="meter" aria-hidden="true"></div>`;
     this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e))); this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = [...this.root.querySelectorAll<HTMLElement>('.lights i')]; this.tyres = [...this.root.querySelectorAll<HTMLElement>('.tyres i')]; this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.mapBox = this.q('.bl'); this.bars = [new Bar(this.q('.th'), 'Y'), new Bar(this.q('.bk'), 'Y'), new Bar(this.rev, 'X')];
     this.rivals = [...this.root.querySelectorAll<HTMLElement>('.dot.rival')];
@@ -38,6 +40,8 @@ export class Hud {
   }
 
   update(s: Session, throttle: number, brake: number, dt: number) {
+    const { frontDamage, rearDamage } = s.player;
+    this.t.damage.set(s.player.damage > 0.03 ? `DAMAGE  F ${Math.round(frontDamage*100)}%  R ${Math.round(rearDamage*100)}% · REPAIR +3s` : '');
     this.clock += dt;
     const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.bars[2].set(rev); this.bars[0].set(throttle); this.bars[1].set(brake); const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
     // Text changes are the expensive part, so they run on fixed timers rather than once per drawn frame.
@@ -49,20 +53,37 @@ export class Hud {
       this.lampsOn = s.lights; this.lamps.forEach((l, i) => l.classList.toggle('on', i < s.lights)); this.root.classList.toggle('grid', s.phase === 'grid');
     }
     this.slow += dt; if (this.slow < 0.09) return; this.slow = 0;
-    this.t.lap.set(String(s.lap + 1)); this.t.lapLabel.set(s.raceOn ? `of ${s.raceLaps}` : 'LAP');
+    this.t.lap.set(String(s.raceOn ? Math.min(s.raceLaps, s.lap + 1) : s.lap + 1)); this.t.lapLabel.set(s.raceOn ? `of ${s.raceLaps}` : 'LAP');
     this.t.best.set(s.best ? formatTime(s.best.time) : '–:––.–––'); const last = s.laps.at(-1); this.t.last.set(last ? formatTime(last.time) : '–:––.–––');
     const d = s.delta, de = this.q('.delta'); this.t.delta.set(d === null ? '' : `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); de.classList.toggle('good', d !== null && d <= 0); de.classList.toggle('none', d === null);
     const showSpar = s.sparOn && !s.raceOn && s.phase === 'drive', showRaceGap = s.raceOn && s.phase === 'drive';
-    const gapText = showRaceGap ? (s.interval === null ? 'LEADING' : `AHEAD · ${s.interval.toFixed(0)} m`) : showSpar ? `CAR ${s.gap >= 0 ? 'AHEAD' : 'BEHIND'} · ${Math.abs(s.gap).toFixed(0)} m` : '';
+    const gapText = s.awaitingClassification ? 'CHECKING PENALTIES' : showRaceGap ? (s.interval === null ? 'LEADING' : `AHEAD · ${s.interval.toFixed(0)} m`) : showSpar ? `CAR ${s.gap >= 0 ? 'AHEAD' : 'BEHIND'} · ${Math.abs(s.gap).toFixed(0)} m` : '';
     this.t.gap.set(gapText); this.q('.gap').classList.toggle('none', !showSpar && !showRaceGap);
     if (s.raceOn) {
       const pos = this.q('.pos'); pos.classList.remove('none'); this.t.pos.set(String(s.position)); this.q('.pos span').textContent = `/ ${s.field.length}`;
     } else this.q('.pos').classList.add('none');
     this.dot(this.you, p.pose.x, p.pose.y); this.spar.style.display = showSpar ? '' : 'none'; if (showSpar) this.dot(this.spar, s.spar.pose.x, s.spar.pose.y);
     for (let i = 0; i < this.rivals.length; i++) {
-      const r = s.rivals[i], e = this.rivals[i]; if (!s.raceOn || !r) { e.style.display = 'none'; continue; }
+      const r = s.rivals[i], e = this.rivals[i]; if (!s.raceOn || !r || s.racers[i].finished) { e.style.display = 'none'; continue; }
       e.style.display = ''; e.style.background = s.rivalColours[i] ?? '#0B7E64'; this.dot(e, r.pose.x, r.pose.y);
     }
+    const spotter = this.q('.spotter');
+    let left = false, right = false;
+    if (s.raceOn && s.phase === 'drive' && !s.awaitingClassification) {
+      const cos = Math.cos(p.pose.heading), sin = Math.sin(p.pose.heading);
+      for (const r of s.racers) {
+        if (r.finished) continue;
+        const dx = r.car.pose.x-p.pose.x, dy = r.car.pose.y-p.pose.y;
+        const ahead = dx*cos+dy*sin, lat = dy*cos-dx*sin;
+        if (ahead < -7 || ahead > 4 || Math.abs(lat)>5.7 || Math.abs(lat)<0.8 || Math.abs(r.car.pose.h-p.pose.h)>1.3) continue;
+        if (lat>0) left=true; else right=true;
+      }
+    }
+    spotter.classList.toggle('left',left); spotter.classList.toggle('right',right);
+    const circuit = s.circuit, next = circuit.names.find(turn => turn.s>p.centre.s) ?? circuit.names[0];
+    const metres = next ? circuit.wrap(next.s-p.centre.s) : Infinity;
+    this.t.next.set(s.phase==='drive' && !s.awaitingClassification && next && metres < 230
+      ? `${next.name}   /   ${Math.ceil(metres/5)*5} m` : '');
     this.tow.classList.toggle('on', p.wake > 0.18);
     this.tyres.forEach((e, i) => { const h = p.temp[i], c = p.rho[i] > 1.35 ? 'slip' : h > 0.95 ? 'hot' : h > 0.72 ? 'warm' : ''; if (e.className !== c) { e.className = c; e.setAttribute('aria-label', `${TYRE_NAMES[i]} tyre: ${NAMES[c === 'slip' ? 3 : c === 'hot' ? 2 : c === 'warm' ? 1 : 0]}`); } });
     this.expire();

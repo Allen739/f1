@@ -104,7 +104,7 @@ export class Geo {
 export function rng(seed: number) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 
 /** Lettering for boards and cars, drawn here into one mask texture. No font files are shipped. */
-export const SIGNS = ['PORT MAREN', 'ODA FERRIES', 'MAROLA SODA', 'NINE BELLS COFFEE', 'KITEFIN', 'SALTLINE GP', 'TAMARIND TYRES', 'CALDER & VOSS'];
+export const SIGNS = ['PORT MAREN', 'ODA FERRIES', 'MAROLA SODA', 'NINE BELLS COFFEE', 'KITEFIN', 'AFTERGRID GP', 'TAMARIND TYRES', 'CALDER & VOSS'];
 export function makeAtlas(font: string) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d')!;
   g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center';

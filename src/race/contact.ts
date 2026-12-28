@@ -1,50 +1,64 @@
 import type { Car } from '../physics/car.ts';
 
-/** Two body circles per car: front and rear, radius covers the 1.96 m body width. */
-const R = 1.04, FRONT = 1.28, REAR = -1.28;
-type Shape = { x: number; y: number; r: number };
-const shape = (c: Car, k: number, out: Shape) => {
-  const P = c.pose, ch = Math.cos(P.heading), sh = Math.sin(P.heading), o = k === 0 ? FRONT : REAR;
-  out.x = P.x + ch * o; out.y = P.y + sh * o; out.r = R;
-};
-const sa: Shape = { x: 0, y: 0, r: R }, sb: Shape = { x: 0, y: 0, r: R };
-
-/**
- * Resolve one pair of cars as two rigid bodies touching at their body circles.
- * Mutates both cars in place: separates overlap, applies a restitution impulse and a little spin.
- * Returns the closing speed (m/s) if they touched, otherwise 0, for sound and sparks.
- */
+/** Separating-axis test on the full chassis, including the longer nose.
+ * Use the overlap of the contacting faces to locate the impulse along the tangent. */
 export function collide(a: Car, b: Car): number {
-  let hit = 0;
-  for (let ia = 0; ia < 2; ia++) for (let ib = 0; ib < 2; ib++) {
-    shape(a, ia, sa); shape(b, ib, sb);
-    let nx = sb.x - sa.x, ny = sb.y - sa.y; const d = Math.hypot(nx, ny), touch = sa.r + sb.r;
-    if (d >= touch || d < 1e-6) continue;
-    nx /= d; ny /= d; const pen = touch - d;
-    // Separate in proportion to how free each car is to move (both the same here, kept general).
-    const am = 1 / a.spec.mass, bm = 1 / b.spec.mass;
-    a.pose.x -= nx * pen * (am / (am + bm)); a.pose.y -= ny * pen * (am / (am + bm));
-    b.pose.x += nx * pen * (bm / (am + bm)); b.pose.y += ny * pen * (bm / (am + bm));
-    const ac = Math.cos(a.pose.heading), as = Math.sin(a.pose.heading), bc = Math.cos(b.pose.heading), bs = Math.sin(b.pose.heading);
-    // Contact points relative to each centre of mass.
-    const rax = ac * (ia === 0 ? FRONT : REAR), ray = as * (ia === 0 ? FRONT : REAR), rbx = bc * (ib === 0 ? FRONT : REAR), rby = bs * (ib === 0 ? FRONT : REAR);
-    // World velocities at those points: V = (ch*vx - sh*vy, sh*vx + ch*vy), plus yaw.
-    const avx = ac * a.vx - as * a.vy - a.yawRate * ray, avy = as * a.vx + ac * a.vy + a.yawRate * rax;
-    const bvx = bc * b.vx - bs * b.vy - b.yawRate * rby, bvy = bs * b.vx + bc * b.vy + b.yawRate * rbx;
-    const rvx = bvx - avx, rvy = bvy - avy, closing = -(rvx * nx + rvy * ny);
-    if (closing <= 0) { hit = Math.max(hit, 0.2); continue; }
-    hit = Math.max(hit, closing);
-    const ran = rax * ny - ray * nx, rbn = rbx * ny - rby * nx;
-    const inv = am + bm + (ran * ran) / a.spec.yawInertia + (rbn * rbn) / b.spec.yawInertia;
-    const j = ((1 + 0.18) * closing) / inv;
-    // Push a backwards along -n, b forwards along +n; yaw responds to the lever arm.
-    const aVX = ac * (-nx * j * am) + as * (-ny * j * am), aVY = -as * (-nx * j * am) + ac * (-ny * j * am);
-    const bVX = bc * (nx * j * bm) + bs * (ny * j * bm), bVY = -bs * (nx * j * bm) + bc * (ny * j * bm);
-    a.vx += aVX; a.vy += aVY; b.vx += bVX; b.vy += bVY;
-    a.yawRate -= (j * ran) / a.spec.yawInertia; b.yawRate += (j * rbn) / b.spec.yawInertia;
-    a.hit.bump = Math.max(a.hit.bump, closing); b.hit.bump = Math.max(b.hit.bump, closing);
+  const dx = b.pose.x - a.pose.x, dy = b.pose.y - a.pose.y;
+  if (dx * dx + dy * dy > 49 || Math.abs(a.pose.h - b.pose.h) > 1.3) return 0;
+  const ax = Math.cos(a.pose.heading), ay = Math.sin(a.pose.heading);
+  const bx = Math.cos(b.pose.heading), by = Math.sin(b.pose.heading);
+  const al = (a.spec.nose + a.spec.tail) / 2, bl = (b.spec.nose + b.spec.tail) / 2;
+  const ao = a.spec.nose - al, bo = b.spec.nose - bl;
+  const x = dx + bx * bo - ax * ao, y = dy + by * bo - ay * ao;
+  const aw = a.spec.halfWidth, bw = b.spec.halfWidth;
+  let pen = Infinity, nx = 0, ny = 0;
+  function axis(u: number, v: number) {
+    const d = x * u + y * v;
+    const overlap = al * Math.abs(ax*u + ay*v) + aw * Math.abs(ax*v - ay*u)
+      + bl * Math.abs(bx*u + by*v) + bw * Math.abs(bx*v - by*u) - Math.abs(d);
+    if (overlap < pen) { pen = overlap; nx = d < 0 ? -u : u; ny = d < 0 ? -v : v; }
+    return overlap > 1e-8;
   }
-  return hit;
+  if (!axis(ax, ay) || !axis(-ay, ax) || !axis(bx, by) || !axis(-by, bx)) return 0;
+  const am = 1 / a.spec.mass, bm = 1 / b.spec.mass;
+  a.pose.x -= nx * pen * am / (am + bm); a.pose.y -= ny * pen * am / (am + bm);
+  b.pose.x += nx * pen * bm / (am + bm); b.pose.y += ny * pen * bm / (am + bm);
+  const tx = -ny, ty = nx;
+  const at = ax*tx + ay*ty, bt = bx*tx + by*ty, an = ax*nx + ay*ny, bn = bx*nx + by*ny;
+  const ar = al*Math.abs(at) + aw*Math.abs(an), br = bl*Math.abs(bt) + bw*Math.abs(bn);
+  const gap = x*tx + y*ty;
+  // Parallel faces share the load across the overlap. At an angle only the
+  // incident corner reaches the reference face, giving it a longer lever arm.
+  const low = Math.max(-ar, gap-br), high = Math.min(ar, gap+br);
+  const skewA = Math.abs(an*at), skewB = Math.abs(bn*bt);
+  const tip = skewA > skewB
+    ? Math.sign(an)*al*at - Math.sign(at)*aw*an
+    : gap - Math.sign(bn)*bl*bt + Math.sign(bt)*bw*bn;
+  const weight = Math.min(1, Math.max(skewA, skewB) * 12);
+  const t = (low + high) * 0.5 * (1 - weight) + weight * Math.min(high, Math.max(low, tip));
+  const normal = al*Math.abs(an) + aw*Math.abs(at);
+  const rx = ao*ax + nx*normal + tx*t, ry = ao*ay + ny*normal + ty*t;
+  const px = a.pose.x + rx, py = a.pose.y + ry, sx = px-b.pose.x, sy = py-b.pose.y;
+  const vx = ax*a.vx - ay*a.vy - a.yawRate*ry - bx*b.vx + by*b.vy + b.yawRate*sy;
+  const vy = ay*a.vx + ax*a.vy + a.yawRate*rx - by*b.vx - bx*b.vy - b.yawRate*sx;
+  const closing = vx*nx + vy*ny;
+  if (closing <= 0) return 0;
+  const ai = 1/a.spec.yawInertia, bi = 1/b.spec.yawInertia;
+  const ra = rx*ny - ry*nx, rb = sx*ny - sy*nx, ta = rx*nx + ry*ny, tb = sx*nx + sy*ny;
+  const j = (1.04 + 0.14 / (1 + closing * 0.12)) * closing / (am + bm + ra*ra*ai + rb*rb*bi);
+  // Friction opposes the slip remaining after the normal impulse.
+  const slip = vx*tx + vy*ty - j*(ra*ta*ai + rb*tb*bi);
+  const f = Math.max(-0.32*j, Math.min(0.32*j, slip / (am + bm + ta*ta*ai + tb*tb*bi)));
+  a.vx -= (j*an + f*at)*am; a.vy -= (f*an - j*at)*am;
+  b.vx += (j*bn + f*bt)*bm; b.vy += (f*bn - j*bt)*bm;
+  a.yawRate -= (ra*j + ta*f)*ai; b.yawRate += (rb*j + tb*f)*bi;
+  a.impact(j*am, rx*ax + ry*ay, ry*ax - rx*ay);
+  b.impact(j*bm, sx*bx + sy*by, sy*bx - sx*by);
+  for (const car of [a, b]) {
+    if (closing > Math.max(car.hit.bump, car.hit.wall)) { car.hit.x = px; car.hit.y = py; }
+    car.hit.bump = Math.max(car.hit.bump, closing);
+  }
+  return closing;
 }
 
 /** Resolve contact for every pair in a field. Returns the strongest impact this step. */

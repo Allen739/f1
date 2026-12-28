@@ -7,4 +7,4 @@ export const ROLE = {
 } as const;
 export const ROLES = 56;
 export const FLAG = { GLOW: 1, FAR: 2, NOHATCH: 4, NOLINE: 8 } as const;
-export const SIGNS = ['PORT MAREN', 'ODA FERRIES', 'MAROLA SODA', 'NINE BELLS COFFEE', 'KITEFIN', 'SALTLINE GP', 'TAMARIND TYRES', 'CALDER & VOSS'];
+export const SIGNS = ['PORT MAREN', 'ODA FERRIES', 'MAROLA SODA', 'NINE BELLS COFFEE', 'KITEFIN', 'AFTERGRID GP', 'TAMARIND TYRES', 'CALDER & VOSS'];

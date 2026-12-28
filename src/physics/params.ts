@@ -6,9 +6,9 @@ export const CAR = {
   // body corners for wall contact, from the centre of mass
   nose: 2.95, tail: 2.45, halfWidth: 0.98,
   springF: 190e3, springR: 175e3, dampF: 11.5e3, dampR: 11e3, barF: 84e3, barR: 56e3, restLoadDrop: 0,
-  downforce: 2.75, aeroFront: 0.455, drag: 0.92, rolling: 180,
-  power: 735e3, idle: 4000, redline: 12200, shiftUp: 11900, shiftDown: 8600, shiftTime: 0.045, engineBrake: 420,
-  gears: [0, 12.9, 9.55, 7.55, 6.2, 5.25, 4.5, 3.88, 3.3], reverse: 3.6, driveline: 1.35,
+  downforce: 3.35, aeroFront: 0.455, drag: 0.78, rolling: 180,
+  power: 760e3, idle: 4000, redline: 12200, shiftUp: 11900, shiftDown: 8600, shiftTime: 0.045, engineBrake: 420,
+  gears: [0, 12.9, 9.55, 7.55, 6.2, 5.1, 4.3, 3.68, 3.05], reverse: 3.6, driveline: 1.35,
   brakeTorque: 14200, brakeBias: 0.575, diffLock: 260,
   steerMax: 0.42,
   tyreF: { mu: 1.70, loadRef: 2600, loadLoss: 0.075, peakAngle: 0.108, peakRatio: 0.105, slide: 0.76 } as TyreSpec,

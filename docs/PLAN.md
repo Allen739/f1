@@ -1,7 +1,7 @@
-# Saltline: plan
+# Aftergrid: plan
 
-A street race around the invented harbour city of Port Maren. Three laps, eight cars, sunset to night.
-**Art direction:** B, Clear Line: flat colour with comic-book ink outlines. **Ambition:** a game to show developers how far Three.js can go.
+A street race around the invented White City harbour of Port Maren. Three laps, eight cars, sunset to night.
+**Art direction:** C, White City: pastel Mediterranean architecture, warm golden-hour to deep-blue night lighting, atmospheric haze, a clean broadcast HUD and restrained red accents. **Ambition:** a game to show developers how far Three.js can go.
 **Now:** all five stops are in and playable: driving feel, track, environment, rivals and sound/polish.
 
 ![Circuit map](circuit.png)
@@ -19,17 +19,19 @@ Best passing places: Crane Chicane, Lighthouse Hairpin (after the flat-out tunne
 
 **Sound.** Everything is synthesised live in the browser with WebAudio: engine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues. There are no audio files. The audio context waits for the first gesture so browsers allow it to start, pauses with the game, and has a Sound switch in the menu.
 
-**Interface.** Title, pause and results panels drawn as comic captions. Menus are keyboard- and gamepad-driven: arrow keys or stick/d-pad move through controls, Enter/A presses, Escape/B goes back. Title/pause options cover quality, sound, driving aids, feel, gamepad bindings, sparring car and camera. On touch screens, on-screen steering pads, brake/gas pedals and camera/recover/pause buttons appear while driving. The HUD shows lap, best and last lap, delta, race position and gap, minimap with rivals, gear (including R), speed, revs, pedal/tyre indicators and start lights. Toasts announce laps, recoveries and race news. Screen-reader labels cover the dialogs, sliders, telemetry, tyres, buttons and results table; reduced-motion preferences stop UI animations.
+**Interface.** Title, pause and results panels follow Formula 1 broadcast graphics: condensed italic headings, dark glass, timing towers and a minimal championship readout. Menus are keyboard- and gamepad-driven: arrow keys or stick/d-pad move through controls, Enter/A presses, Escape/B goes back. Title/pause options cover quality, sound, driving aids, feel, gamepad bindings, sparring car and camera. On touch screens, on-screen steering pads, brake/gas pedals and camera/recover/pause buttons appear while driving. The HUD shows lap, best and last lap, delta, race position and gap, minimap with rivals, gear (including R), speed, revs, pedal/tyre indicators and start lights. Toasts announce laps, recoveries and race news. Screen-reader labels cover the dialogs, sliders, telemetry, tyres, buttons and results table; reduced-motion preferences stop UI animations.
 
 **Code.** `physics`, `track`, `rivals`, `render`, `audio`, `ui` and `race` are separate folders. Physics, track, rivals and race rules never touch Three.js, so whole races run headless in tests.
 
 **Assets and licences.** Everything is made in code: cars, city, lettering, sky, sea, effects and sound. No fonts, textures, models or audio files are downloaded or bundled. The browser's installed condensed sans (Liberation Sans Narrow, Arial Narrow, Roboto Condensed and similar in the CSS font stack, plus the system UI monospace for the frame meter) draws the interface and the canvas lettering mask. Build tools only: Three.js and Vite (MIT), TypeScript and Playwright (Apache 2.0). If a font or sound file would clearly help later, I will ask first and list its licence.
 
-## Clear Line, and how it is drawn
+## White City, and how it is drawn
 
 Everything goes through Three.js's newest renderer (`WebGPURenderer`), with every shader written once in its shader language, TSL. The same code runs on WebGPU where the browser allows it and on WebGL 2 where it does not.
 
-- **Ink.** The scene is drawn once into two pictures: colour, and a hidden one saying which object each dot belongs to, which way it faces and how far away it is. A last full-screen pass inks wherever neighbours disagree. The lines also hide the jagged edges, so there is no separate smoothing to pay for. Hatching, stepped haze and speed lines happen in the same pass.
+- **Lighting and colour.** Materials shade in linear light from a style-3 palette: warm sun and sky fill, cool blue shadow fill, tinted haze, filmic tonemapping and an encoded sRGB output. The renderer stays linear with no global tone mapping; each shader owns its film curve. Mood uniforms blend golden hour, dusk and night across the race.
+- **Finishing pass.** The scene is drawn into one 4× MSAA colour target. A last full-screen pass adds a radial speed smear, an eight-tap ring bloom, a broadcast grade with cool shadows and warm highlights, a soft vignette, fine static film grain and impact flash.
+- **Atmosphere.** Instanced windows light up, street lamps and car lights come on, the sea catches the sun and the haze thickens as the sky moves from pastel sunset to deep blue night.
 - **One draw call per material.** The city is a handful of objects. Each frame lists the map squares in view, nearest first, and hands the list over in one go. The old town went from 197 draw calls to 25 on WebGL.
 - **Two shadow maps.** The city's is redrawn only when the car has moved 20 m. The cars have a small sharp one every frame.
 - **Everything that repeats is instanced.** All cars are one draw. The crowd, flags, smoke and sparks move entirely on the graphics card.
@@ -46,7 +48,7 @@ Everything goes through Three.js's newest renderer (`WebGPURenderer`), with ever
 | WebGL 2, on battery, automatic sharpness | 1366×768 | 42.6 fps |
 | WebGL 2, on battery, automatic sharpness | 1920×1080 | 18.7 fps |
 
-Those readings came from the early driving-feel stop. The ink pass got a third cheaper (5.9 to 4.0 ms in a fixed test) and the display stopped costing frames (45 to 60 fps on its own); the final pass adds lit windows, mood blending, braking boards and touch/menu work, so those numbers are historical.
+Those readings came from the early driving-feel stop. The ink pass got a third cheaper (5.9 to 4.0 ms in a fixed test; the later White City finishing pass measures about 6 ms) and the display stopped costing frames (45 to 60 fps on its own); the final pass adds lit windows, mood blending, braking boards and touch/menu work, so those numbers are historical.
 
 Re-measured 27 December 2026 with the finished pass, WebGL 2, on battery (AC off, graphics chip held at 200 of 1200 MHz): High quality, fixed scale, 15 fps at 1920×1080 and 26 fps at 1366×768. With adaptive sharpness on, 1920×1080 settled at 0.55 scale and 18.5 fps. Pass timings 45 s into a lap at 1920×1080: 43.4 ms a frame (scene 27.5 ms, ink 14.8 ms, city shadow 9.2 ms). Plug in to measure the target at the full clock.
 

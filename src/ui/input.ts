@@ -4,7 +4,7 @@ import { rampKeys } from '../physics/keys.ts';
 import type { Settings } from './settings.ts';
 import type { TouchState } from './touch.ts';
 
-export type Action = 'start' | 'pause' | 'camera' | 'recover' | 'restart' | 'aids' | 'meter' | 'spar' | 'quality' | 'race' | 'title';
+export type Action = 'light' | 'difficulty' | 'start' | 'pause' | 'camera' | 'recover' | 'restart' | 'aids' | 'meter' | 'spar' | 'quality' | 'race' | 'title';
 const KEYS: Record<string, string> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake', KeyE: 'up', ShiftLeft: 'up', KeyQ: 'down', ControlLeft: 'down', KeyB: 'back' };
 const ACTIONS: Record<string, Action> = { Enter: 'start', Escape: 'pause', KeyP: 'pause', KeyC: 'camera', KeyR: 'recover', KeyH: 'aids', KeyF: 'meter', KeyT: 'spar', KeyG: 'quality' };
 const HOLD_RESTART = 550;

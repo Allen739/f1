@@ -14,7 +14,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export class Sound {
-  private ctx: AudioContext | null = null; private master!: GainNode;
+  private ctx: AudioContext | null = null; private master!: GainNode; private sfx!: GainNode;
   private osc: OscillatorNode[] = []; private engFilter!: BiquadFilterNode; private engGain!: GainNode;
   private scrubGain!: GainNode; private scrubFilter!: BiquadFilterNode; private windGain!: GainNode; private windFilter!: BiquadFilterNode;
   private kerbGain!: GainNode; private crowdGain!: GainNode; private echoGain!: GainNode; private echo!: DelayNode;
@@ -31,7 +31,7 @@ export class Sound {
   status(): SoundStatus {
     return { supported: !!(globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: unknown }).webkitAudioContext), unlocked: !!this.ctx, state: this.ctx?.state ?? 'off', muted: this.muted, paused: this.paused };
   }
-  setMuted(m: boolean) { this.muted = m; this.applyMaster(0.04); }
+  setMuted(m: boolean) { this.muted = m; if (this.sfx) this.sfx.gain.value = m ? 0 : 0.9; this.applyMaster(0.04); }
   setPaused(p: boolean) { this.paused = p; this.applyMaster(p ? 0.07 : 0.03); }
   private applyMaster(ramp: number) {
     const c = this.ctx; if (!c) return; const g = this.muted ? 0 : this.paused ? 0.0001 : 0.62;
@@ -48,6 +48,7 @@ export class Sound {
 
   private build(c: AudioContext) {
     this.ctx = c; this.master = this.gain(c, this.muted ? 0 : this.paused ? 0.0001 : 0.62); this.master.connect(c.destination);
+    this.sfx = this.gain(c, this.muted ? 0 : 0.9); this.sfx.connect(c.destination);
     // ---- engine: three slightly detuned oscillators through a load-sensitive filter and soft clipper
     const eng = this.gain(c, 0.3), shape = c.createWaveShaper(), curve = new Float32Array(1024);
     for (let i = 0; i < curve.length; i++) { const x = (i / (curve.length - 1)) * 2 - 1; curve[i] = Math.tanh(x * 1.9) / Math.tanh(1.9); }
@@ -80,9 +81,9 @@ export class Sound {
     const mult = [1, 0.5, 1.503];
     for (let i = 0; i < this.osc.length; i++) this.osc[i].frequency.setTargetAtTime(clamp(base * mult[i], 28, 720), now, 0.028);
     const load = clamp(f.throttle + f.slide * 0.18, 0, 1.5);
-    this.engFilter.frequency.setTargetAtTime(clamp(240 + rpm * 0.14 + load * 1350 + speed * 1.5, 180, 5200), now, 0.035);
+    this.engFilter.frequency.setTargetAtTime(clamp(250 + rpm * 0.15 + load * 1400 + speed * 1.8, 180, 5600), now, 0.035);
     this.engFilter.Q.setTargetAtTime(1.1 + load * 1.2, now, 0.06);
-    const engVol = quiet ? 0 : (0.09 + 0.17 * thr + 0.055 * smooth(2500, 11000, rpm)) * (f.gear < 0 ? 0.85 : 1);
+    const engVol = quiet ? 0 : (0.09 + 0.19 * thr + 0.07 * smooth(2500, 11500, rpm)) * (f.gear < 0 ? 0.85 : 1);
     this.engGain.gain.setTargetAtTime(engVol, now, 0.03);
     // tunnel echo builds up as they go under the roof
     this.echoGain.gain.setTargetAtTime(quiet ? 0 : 0.02 + 0.42 * clamp(f.tunnel, 0, 1), now, 0.14);
@@ -91,8 +92,8 @@ export class Sound {
     this.scrubFilter.frequency.setTargetAtTime(clamp(700 + speed * 11 + f.rho * 220, 600, 3600), now, 0.04);
     this.scrubGain.gain.setTargetAtTime(scrub, now, 0.035);
     // wind rises with speed, and a little more in another car's wake (slipstream whoosh)
-    const wind = quiet ? 0 : (0.018 + 0.17 * smooth(18, 96, speed) ** 1.6 + clamp(f.wake, 0, 1) * smooth(35, 85, speed) * 0.09);
-    this.windFilter.frequency.setTargetAtTime(clamp(260 + speed * 12 + f.wake * 500, 220, 2400), now, 0.06);
+    const wind = quiet ? 0 : (0.018 + 0.21 * smooth(14, 88, speed) ** 1.6 + clamp(f.wake, 0, 1) * smooth(28, 80, speed) * 0.12);
+    this.windFilter.frequency.setTargetAtTime(clamp(240 + speed * 15 + f.wake * 560, 220, 2800), now, 0.06);
     this.windGain.gain.setTargetAtTime(wind, now, 0.05);
     this.kerbGain.gain.setTargetAtTime(quiet ? 0 : clamp(f.kerb, 0, 1.4) * smooth(5, 28, speed) * 0.22, now, 0.012);
     this.crowdGain.gain.setTargetAtTime(quiet ? 0 : 0.008 + (f.raceOn ? 0.011 : 0.003), now, 0.3);
@@ -104,18 +105,24 @@ export class Sound {
     void dt;
   }
 
-  /** Short menu click. */
-  ui() { const c = this.ctx; if (!c || this.muted || this.paused) return; const now = c.currentTime; if (now - this.lastCue < 0.03) return; this.lastCue = now; this.tone(620, 780, 0.055, 0.055); }
+  /** Short menu click. Plays even while the game is paused for a menu. */
+  ui() { const c = this.ctx; if (!c || this.muted) return; const now = c.currentTime; if (now - this.lastCue < 0.03) return; this.lastCue = now; this.tone(620, 780, 0.055, 0.055); }
   /** Starting light beep or the long GO tone. */
   cue(kind: 'light' | 'go') {
-    const c = this.ctx; if (!c || this.muted || this.paused) return; const now = c.currentTime; if (now - this.lastCue < 0.12) return; this.lastCue = now;
+    const c = this.ctx; if (!c || this.muted) return; const now = c.currentTime; if (now - this.lastCue < 0.12) return; this.lastCue = now;
     if (kind === 'light') this.tone(440, 440, 0.13, 0.075); else this.tone(880, 1320, 0.42, 0.11);
   }
-  private tone(f0: number, f1: number, dur: number, vol: number) {
-    const c = this.ctx!; const now = c.currentTime, o = c.createOscillator(), g = this.gain(c, 0.0001);
+  /** Podium fanfare when the results board opens: one rising call for a win, two notes for second or third. */
+  fanfare(place: number) {
+    const c = this.ctx; if (!c || this.muted) return; this.lastCue = c.currentTime;
+    if (place === 1) { this.tone(523, 523, 0.15, 0.09, 0); this.tone(659, 659, 0.15, 0.09, 0.14); this.tone(784, 784, 0.15, 0.1, 0.28); this.tone(1047, 1047, 0.55, 0.11, 0.42); }
+    else if (place === 2 || place === 3) { this.tone(440, 440, 0.17, 0.08, 0); this.tone(659, 659, 0.42, 0.09, 0.16); }
+  }
+  private tone(f0: number, f1: number, dur: number, vol: number, delay = 0) {
+    const c = this.ctx!, now = c.currentTime + delay, o = c.createOscillator(), g = this.gain(c, 0.0001);
     o.type = 'triangle'; o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), now + dur);
     g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(vol, now + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    o.connect(g); g.connect(this.master); o.start(now); o.stop(now + dur + 0.03);
+    o.connect(g); g.connect(this.sfx); o.start(now); o.stop(now + dur + 0.03);
   }
   /** A body clunk (`metal` = 0) or a lighter panel clank (`metal` = 1) for car-to-car contact. */
   private thump(strength: number, kind: 0 | 1) {

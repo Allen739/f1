@@ -4,13 +4,15 @@ import type { View } from '../render/cameras.ts';
 /** Gamepad buttons the player may want to change. Menu buttons and pedals stay fixed so there is always a way back. */
 export type PadBindings = { lookBack: number; camera: number; recover: number; aids: number; restart: number };
 export type Settings = {
-  quality: string; view: View; aids: Aids; spar: boolean; meter: boolean;
+  light: 'Cycle' | 'Sunset' | 'Night' | 'Day'; difficulty: 'Club' | 'Pro' | 'Elite'; quality: string; view: View; aids: Aids; spar: boolean; meter: boolean;
   /** Steering response multiplier, 0.5 gentle to 1.8 sharp. 1 is the tuned default. */
   sensitivity: number; /** Left stick dead zone, 0.02 to 0.20. */
   deadzone: number; /** Base vertical field of view in degrees, 50 to 74. */
   fov: number; sound: boolean; pad: PadBindings;
 };
-export const SETTINGS_KEY = 'saltline';
+export const SETTINGS_KEY = 'aftergrid';
+/** Older builds saved under the working title; read it once, then save under the new key. */
+export const LEGACY_SETTINGS_KEY = 'saltline';
 export const DEFAULT_PAD: PadBindings = { lookBack: 11, camera: 3, recover: 1, aids: 2, restart: 8 };
 export const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→', 'Home'];
 export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
@@ -19,7 +21,7 @@ export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
 ];
 
 export const defaultSettings = (): Settings => ({
-  quality: 'high', view: 'chase', aids: { steering: true, traction: true, abs: true, autoGears: true }, spar: true, meter: false,
+  light: 'Cycle', difficulty: 'Pro', quality: 'high', view: 'chase', aids: { steering: true, traction: true, abs: true, autoGears: true }, spar: true, meter: false,
   sensitivity: 1, deadzone: 0.07, fov: 60, sound: true, pad: { ...DEFAULT_PAD },
 });
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
@@ -31,6 +33,8 @@ const button = (v: unknown, fallback: number) => (typeof v === 'number' && Numbe
 export function normaliseSettings(raw: unknown): Settings {
   const d = defaultSettings(); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return d;
   const r = raw as Record<string, unknown>, out = d;
+  if (r.light === 'Sunset' || r.light === 'Night' || r.light === 'Day') out.light = r.light;
+  if (r.difficulty === 'Club' || r.difficulty === 'Elite') out.difficulty = r.difficulty;
   if (typeof r.quality === 'string' && QUALITIES.includes(r.quality)) out.quality = r.quality;
   if (typeof r.view === 'string' && VIEWS.includes(r.view as View)) out.view = r.view as View;
   if (typeof r.aids === 'boolean') { const on = r.aids; out.aids = { steering: on, traction: on, abs: on, autoGears: on }; }
@@ -46,7 +50,7 @@ export function normaliseSettings(raw: unknown): Settings {
 
 /** Reads and validates saved settings; a corrupt or unavailable store simply gives the defaults. */
 export function loadSettings(query?: URLSearchParams): Settings {
-  let raw: unknown = null; try { const text = globalThis.localStorage?.getItem(SETTINGS_KEY); if (text) raw = JSON.parse(text); } catch { raw = null; }
+  let raw: unknown = null; try { const store = globalThis.localStorage, text = store?.getItem(SETTINGS_KEY) ?? store?.getItem(LEGACY_SETTINGS_KEY); if (text) raw = JSON.parse(text); } catch { raw = null; }
   const s = normaliseSettings(raw);
   if (query) {
     const q = query.get('quality')?.toLowerCase(), v = query.get('view')?.toLowerCase();

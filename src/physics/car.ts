@@ -33,8 +33,22 @@ export class Car {
   readonly centre = makeContact(); private readonly groundF = new Float64Array(4);
   /** Set by the race each step: 0 to 1, how deep in another car's wake this one is. */
   wake = 0;
-  /** One-step signals for effects. */
-  readonly hit = { wall: 0, wallSide: 0, floor: 0, kerb: 0, bump: 0 };
+  /** Damage at the left/right ends of each aerofoil, also consumed by the vertex shader. */
+  readonly wings = new Float32Array(4);
+  get frontDamage() { return Math.max(this.wings[0], this.wings[1]); }
+  get rearDamage() { return Math.max(this.wings[2], this.wings[3]); }
+  get damage() { return Math.max(this.frontDamage, this.rearDamage); }
+  impact(deltaV: number, forward = this.spec.nose, left = 0) {
+    const load = (Math.max(0, deltaV - 3) / 12) ** 2;
+    if (!load) return;
+    const axle = forward >= 0 ? 0 : 2;
+    const fraction = clamp(Math.abs(forward) / (axle ? this.spec.tail : this.spec.nose));
+    const energy = load * (0.25 + 0.75 * fraction);
+    const bias = clamp(left / 0.88, -1, 1);
+    this.wings[axle] = clamp(this.wings[axle] + energy * (1 + Math.min(bias, 0) * 0.94));
+    this.wings[axle+1] = clamp(this.wings[axle+1] + energy * (1 - Math.max(bias, 0) * 0.94));
+  }
+  readonly hit = { x: 0, y: 0, wall: 0, wallSide: 0, floor: 0, kerb: 0, bump: 0 };
   accel = { x: 0, y: 0 };
   private wheelX: number[]; private wheelY: number[];
   readonly circuit: Circuit; readonly spec: CarSpec;
@@ -52,7 +66,7 @@ export class Car {
   place(s: number, off: number, speed = 0) {
     const p = this.circuit.point(s, off), P = this.pose;
     P.x = p.x; P.y = p.y; P.heading = p.heading; P.h = p.h; P.roll = 0; P.steer = 0; P.pitch = this.circuit.at(this.circuit.slope, s);
-    this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
+    this.wings.fill(0); this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
     this.omega.fill(speed / this.spec.wheelRadius); while (this.gear < 8 && this.engineSpeed() > 10500) this.gear++;
     this.centre.index = -1; probe(this.circuit, P.x, P.y, this.centre);
     for (let i = 0; i < 4; i++) { const c = this.contact[i]; c.index = this.centre.index; this.probeWheel(i); this.groundF[i] = c.h; P.wheelH[i] = c.h; P.spin[i] = 0; this.load[i] = this.staticLoad(i); this.rho[i] = this.slide[i] = 0; }
@@ -94,7 +108,12 @@ export class Car {
     const c = this.spec, P = this.pose, v2 = this.vx * this.vx;
     P.steer = this.steerAngle(input, aids);
     // wake: less air means less drag on the straight and less grip in the corner, mostly at the front
-    const wake = clamp(this.wake), down = c.downforce * v2 * (1 - 0.2 * wake), aeroF = c.aeroFront - 0.05 * wake, drag = c.drag * (1 - 0.36 * wake) * v2 + c.rolling;
+    const wake = clamp(this.wake), balance = c.aeroFront - 0.05 * wake;
+    const front = balance * (1 - 0.34 * this.frontDamage);
+    const rear = (1 - balance) * (1 - 0.36 * this.rearDamage);
+    const down = c.downforce * v2 * (1 - 0.2 * wake) * (front + rear);
+    const aeroF = front / (front + rear);
+    const drag = c.drag * (1 - 0.36 * wake + 0.11 * this.frontDamage + 0.15 * this.rearDamage) * v2 + c.rolling;
 
     // ---- suspension
     const comp = [0, 0, 0, 0], rate = [0, 0, 0, 0];
@@ -211,7 +230,10 @@ export class Car {
       const tx = -ny, ty = nx, along = wx * tx + wy * ty, rt = rx * ty - ry * tx, jt = -Math.sign(along) * Math.min(0.22 * j, Math.abs(along) / (1 / c.mass + (rt * rt) / c.yawInertia));
       const ix = nx * j + tx * jt, iy = ny * j + ty * jt; let gx = ch * this.vx - sh * this.vy + ix / c.mass, gy = sh * this.vx + ch * this.vy + iy / c.mass;
       this.yawRate += ((rx * iy - ry * ix) / c.yawInertia) * 0.7; this.vx = ch * gx + sh * gy; this.vy = -sh * gx + ch * gy;
-      this.hit.wall = Math.max(this.hit.wall, -into); this.hit.wallSide = side;
+      this.impact(j / c.mass, X, Y);
+      if (-into > this.hit.wall) {
+        this.hit.wall = -into; this.hit.wallSide = side; this.hit.x = px; this.hit.y = py;
+      }
     }
   }
 }

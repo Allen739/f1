@@ -12,11 +12,11 @@ export const TEAMS: Team[] = [
 ];
 /** Paces and nerves for the seven rivals, quickest first. Names line up with teams 1..7. */
 export const RIVAL_STYLE = [
-  { name: 'Vega', pace: 0.925, nerve: 0.85, offset: 0.9 },
-  { name: 'Halo', pace: 0.905, nerve: 0.55, offset: -1.0 },
-  { name: 'Mako', pace: 0.888, nerve: 0.72, offset: 0.7 },
-  { name: 'Quill', pace: 0.872, nerve: 0.35, offset: -0.8 },
-  { name: 'Sable', pace: 0.856, nerve: 0.9, offset: 1.1 },
-  { name: 'Rook', pace: 0.84, nerve: 0.6, offset: -0.6 },
-  { name: 'Juno', pace: 0.822, nerve: 0.75, offset: 0.4 },
+  { name: 'Vega', pace: 0.993, nerve: 0.85, offset: 0.9 },
+  { name: 'Halo', pace: 0.984, nerve: 0.55, offset: -1.0 },
+  { name: 'Mako', pace: 0.976, nerve: 0.72, offset: 0.7 },
+  { name: 'Quill', pace: 0.966, nerve: 0.35, offset: -0.8 },
+  { name: 'Sable', pace: 0.957, nerve: 0.9, offset: 1.1 },
+  { name: 'Rook', pace: 0.947, nerve: 0.6, offset: -0.6 },
+  { name: 'Juno', pace: 0.935, nerve: 0.75, offset: 0.4 },
 ];
