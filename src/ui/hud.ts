@@ -40,8 +40,11 @@ export class Hud {
   }
 
   update(s: Session, throttle: number, brake: number, dt: number) {
-    const { frontDamage, rearDamage } = s.player;
-    this.t.damage.set(s.player.damage > 0.03 ? `DAMAGE  F ${Math.round(frontDamage*100)}%  R ${Math.round(rearDamage*100)}% · REPAIR +3s` : '');
+    const { frontDamage, rearDamage } = s.player, faults = s.player.faults;
+    let alert = faults.join(' · ');
+    if (s.player.damage > 0.03) alert = (alert ? `${alert} · ` : '') + `DMG F${Math.round(frontDamage*100)}% R${Math.round(rearDamage*100)}%`;
+    if (alert) alert += s.player.engineFailed ? ' · R = RECOVER +3s' : ' · R = REPAIR +3s';
+    this.t.damage.set(alert);
     this.clock += dt;
     const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.bars[2].set(rev); this.bars[0].set(throttle); this.bars[1].set(brake); const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
     // Text changes are the expensive part, so they run on fixed timers rather than once per drawn frame.

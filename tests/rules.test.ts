@@ -1,5 +1,5 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict';
-import { AIDS_ON, Car, STEP } from '../src/physics/car.ts';
+import { AIDS_OFF, AIDS_ON, Car, STEP } from '../src/physics/car.ts';
 import { Circuit } from '../src/track/circuit.ts';
 import { collide, collideField } from '../src/race/contact.ts';
 import { formatTime, RECOVER_PENALTY, Session } from '../src/race/session.ts';
@@ -349,4 +349,79 @@ test('Pro can be won from sixth with the regular car, and is not won at conserva
   const slow=run(0.88), quick=run(1.035);
   assert.ok(slow.place > quick.place && slow.time > quick.time);
   assert.equal(quick.place,1);
+});
+
+test('damage: hard hits rip off bodywork, trigger mechanical faults once and recovery restores the car', () => {
+  const car = new Car(track); car.place(120, 0, 40);
+  car.impact(18);
+  assert.equal(car.damage, 1);
+  assert.ok(car.parts.nose && car.parts.wingL && car.parts.wingR && car.parts.barge);
+  assert.ok(car.parts.mirrorL && car.parts.mirrorR);
+  assert.ok(car.lost[0] === 1 && car.lost[1] === 1 && car.lost[3] === 1 && car.lost[5] === 1 && car.lost[6] === 1 && car.lost[7] === 1);
+  assert.ok(car.cooling > 0.45 && car.engine > 0 && car.gearbox > 0);
+  const faults = car.faults.join(' | ');
+  for (const label of ['FRONT WING GONE', 'NOSE GONE', 'COOLANT LEAK']) assert.ok(faults.includes(label), `${label} in ${faults}`);
+  const kinds = car.events.map((e) => e.kind);
+  for (const k of ['wingL', 'wingR', 'nose', 'mirrorL', 'mirrorR', 'barge', 'cooling']) assert.ok(kinds.includes(k as never), `${k} event`);
+  const count = kinds.length;
+  car.updateParts();
+  assert.equal(car.events.length, count, 'already-reported failures are not announced twice');
+  car.place(120, 0);
+  assert.equal(car.damage, 0); assert.equal(car.engine + car.gearbox + car.cooling + car.pull, 0);
+  assert.ok(Object.values(car.parts).every((v) => !v)); assert.ok(car.lost.every((v) => v === 0));
+  assert.equal(car.events.length, 0); assert.equal(car.faults.length, 0);
+});
+
+test('damage: a coolant leak cooks the engine under load and a failed engine delivers no drive', () => {
+  const car = new Car(track), clean = new Car(track);
+  car.place(120, 0, 30); clean.place(120, 0, 30);
+  car.impact(16, car.spec.nose, 0.4); car.impact(16, car.spec.nose, 0.4);
+  assert.ok(car.cooling > 0.45 && !car.engineFailed);
+  const cold = car.engine;
+  for (let i = 0; i < 120; i++) car.step({ throttle: 0, brake: 0, steer: 0 }, AIDS_ON);
+  assert.equal(car.engine, cold, 'idling does not heat a leaking engine');
+  for (let i = 0; i < 120 * 12 && !car.engineFailed; i++) car.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON);
+  assert.equal(car.engineFailed, true);
+  assert.ok(car.events.some((e) => e.text.includes('ENGINE FAILURE')));
+  assert.ok(car.faults.includes('ENGINE FAILED'));
+  car.place(120, 0, 0); clean.place(120, 0, 0);
+  car.engine = 1; car.updateParts();
+  for (let i = 0; i < 120; i++) { car.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON); clean.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON); }
+  assert.ok(clean.speed > 7 && car.speed < 0.5, `clean ${clean.speed} failed ${car.speed}`);
+  assert.ok(car.faults.includes('ENGINE FAILED') && car.parts.cover);
+});
+
+test('damage: broken gearboxes shift slowly, missing wings cost speed and asymmetric damage pulls the wheel', () => {
+  const track2 = new Car(track), bent = new Car(track);
+  track2.place(120, 0, 20); bent.place(120, 0, 20);
+  bent.gearbox = 0.8;
+  const input = { throttle: 0, brake: 0, steer: 0, gearUp: true };
+  track2.step(input, AIDS_OFF); bent.step(input, AIDS_OFF);
+  assert.ok(Math.abs(track2.shift - track2.spec.shiftTime) < 1e-9);
+  assert.ok(Math.abs(bent.shift - bent.spec.shiftTime * (1 + 1.8 * 0.8)) < 1e-9);
+
+  const clean = new Car(track), wreck = new Car(track);
+  clean.place(120, 0, 55); wreck.place(120, 0, 55);
+  wreck.wings[2] = 1; wreck.updateParts();
+  assert.ok(wreck.parts.rearWing && wreck.lost[2] === 1);
+  for (let i = 0; i < 120 * 2; i++) { clean.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON); wreck.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON); }
+  assert.ok(clean.speed > wreck.speed + 0.5, `clean ${clean.speed} vs wrecked ${wreck.speed}`);
+
+  const pull = new Car(track); pull.place(120, 0, 30);
+  pull.wings[0] = 1; pull.wings[1] = 0.1; pull.updateParts();
+  assert.ok(pull.parts.wingL && !pull.parts.wingR, 'only the struck side loses its wing');
+  assert.ok(pull.pull > 0.005, `pull ${pull.pull}`);
+  pull.step({ throttle: 0.2, brake: 0, steer: 0 }, AIDS_ON);
+  assert.ok(pull.pose.steer > 0.001, `steering bias ${pull.pose.steer}`);
+});
+
+test('damage: stranded rivals with failed engines are recovered with the same penalty', () => {
+  const s = new Session(track); s.startRace(); s.phase = 'drive'; s.time = 10;
+  const r = s.racers[0];
+  r.car.place(350, 0, 0); r.prevS = r.car.centre.s; r.car.engine = 1; r.car.updateParts();
+  assert.equal(r.car.engineFailed, true);
+  for (let i = 0; i < 120 * 3; i++) s.step({ throttle: 0, brake: 0, steer: 0 });
+  assert.equal(r.penalty, RECOVER_PENALTY);
+  assert.equal(r.car.engineFailed, false);
+  assert.equal(r.car.faults.length, 0);
 });

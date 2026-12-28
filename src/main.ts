@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Sound } from './audio/sound.ts';
 import { FixedClock } from './core/loop.ts';
 import { clamp, lerp, lerpAngle, smooth } from './core/maths.ts';
-import { STEP, type Car, type Pose } from './physics/car.ts';
+import { PART_KEYS, STEP, type Car, type Pose } from './physics/car.ts';
 import { parseBest, serialiseBest, type SavedBest } from './race/best.ts';
 import { awardRace, CAREER_KEY, LEGACY_CAREER_KEY, defaultCareer, parseCareer, serialiseCareer, standings, type Career, type Reward } from './race/career.ts';
 import { MOODS, blendMood } from './render/palette.ts';
@@ -47,7 +47,7 @@ applySettings();
 function menuState(results?: Result[]): MenuState {
   return {
     route, position: session.position, lap: Math.min(session.raceLaps,session.lap+1),
-    front: session.player.frontDamage, rear: session.player.rearDamage,
+    front: session.player.frontDamage, rear: session.player.rearDamage, faults: session.player.faults,
     distance: (circuit.length / 1000).toFixed(3), race: session.raceOn, backend: stage.backend,
     best: session.allTime ? formatTime(session.allTime.time) : '',
     settings, capturing, results, touch: touch.enabled,
@@ -67,7 +67,7 @@ function openMenu(mode: 'title' | 'pause' | 'results') {
   hud.root.setAttribute('aria-hidden', 'true'); canvas.setAttribute('aria-hidden', 'true');
 }
 
-function clearRun() { for (const m of mark) m.on = false; debt.fill(0); fx.clear(); hud.clearToasts(); rig.cut(); input.clear(); }
+function clearRun() { for (const m of mark) m.on = false; debt.fill(0); steamDebt.fill(0); oilDebt.fill(0); fx.clear(); hud.clearToasts(); rig.cut(); input.clear(); }
 
 function act(a: Action) {
   if (!ready) return;
@@ -169,10 +169,14 @@ const blank = (): Pose => ({ x: 0, y: 0, h: 0, heading: 0, pitch: 0, roll: 0, st
 const poses = Array.from({ length: 8 }, blank);
 const mixPose = (c: Car, a: number, out: Pose) => { const p = c.last, q = c.pose; out.x = lerp(p.x, q.x, a); out.y = lerp(p.y, q.y, a); out.h = lerp(p.h, q.h, a); out.heading = lerpAngle(p.heading, q.heading, a); out.pitch = lerp(p.pitch, q.pitch, a); out.roll = lerp(p.roll, q.roll, a); out.steer = lerp(p.steer, q.steer, a); for (let i = 0; i < 4; i++) { out.wheelH[i] = lerp(p.wheelH[i], q.wheelH[i], a); out.spin[i] = lerp(p.spin[i], q.spin[i], a); } return out; };
 const X = [1.93, 1.93, -1.57, -1.57], Y = [0.8, -0.8, 0.77, -0.77];
-const view = (p: Pose, team: number, light: number, ghost = 0): CarView => ({ x: p.x, y: p.h, z: -p.y, heading: p.heading, pitch: p.pitch, roll: p.roll, steer: p.steer, spin: p.spin, lift: X.map((x, i) => p.wheelH[i] - (p.h + p.pitch * x + p.roll * Y[i])), team, light, ghost, wings: (team === 0 ? session.player : session.raceOn ? session.rivals[team - 1] : session.spar).wings });
+const view = (p: Pose, team: number, light: number, ghost = 0): CarView => {
+  const car = team === 0 ? session.player : session.raceOn ? session.rivals[team - 1] : session.spar;
+  return { x: p.x, y: p.h, z: -p.y, heading: p.heading, pitch: p.pitch, roll: p.roll, steer: p.steer, spin: p.spin, lift: X.map((x, i) => p.wheelH[i] - (p.h + p.pitch * x + p.roll * Y[i])), team, light, ghost, wings: car.wings, lost: car.lost };
+};
 
 // ---- what the tyres and walls leave behind, once per physics step
-const mark = Array.from({ length: 32 }, () => ({ on: false, x: 0, y: 0, h: 0 })), debt = new Float64Array(32);
+const mark = Array.from({ length: 32 }, () => ({ on: false, x: 0, y: 0, h: 0 })), debt = new Float64Array(32), steamDebt = new Float64Array(8), oilDebt = new Float64Array(8);
+const PART_SET: ReadonlySet<string> = new Set(PART_KEYS);
 function effects(c: Car, base: number, player: boolean) {
   const P = c.pose, ch = Math.cos(P.heading), sh = Math.sin(P.heading), wx = ch * c.vx - sh * c.vy, wy = sh * c.vx + ch * c.vy;
   for (let i = 0; i < 4; i++) {
@@ -190,6 +194,33 @@ function effects(c: Car, base: number, player: boolean) {
   }
   if (player && impact > 5 && !reducedMotion.matches) stage.ink.shake.value = clamp(impact / 75, 0, 0.24);
   if (player && impact > 1.2 && !reducedMotion.matches) rig.kick(clamp(impact / 10));
+  // Coolant leaks hiss white steam from the nose; a sick engine trails oil smoke and, when it lets go, flame.
+  const slot = base >> 2;
+  if (c.cooling > 0.4) {
+    steamDebt[slot] += STEP * (4 + 9 * c.cooling);
+    if (steamDebt[slot] >= 1) { steamDebt[slot] = 0; fx.steam(P.x + ch * 1.12, P.h + 0.34, -(P.y + sh * 1.12), wx, -wy, Math.min(1.2, c.cooling), time); }
+  }
+  if (c.engine >= 0.55 || c.engineFailed) {
+    oilDebt[slot] += STEP * (5 + 10 * c.engine) * (c.engineFailed ? 1.7 : 1);
+    if (oilDebt[slot] >= 1) { oilDebt[slot] = 0; fx.oil(P.x - ch * 1.0, P.h + 0.44, -(P.y - sh * 1.0), wx, -wy, Math.min(1.25, 0.3 + c.engine), time, c.engine >= 0.9); }
+  }
+}
+/** Consume fresh breakages once: spray panels and smoke, chime the dash, and tell the player what just fell off. */
+function drainEvents(c: Car, team: number) {
+  if (!c.events.length) return;
+  const P = c.pose, ch = Math.cos(P.heading), sh = Math.sin(P.heading), wx = ch * c.vx - sh * c.vy, wy = sh * c.vx + ch * c.vy;
+  const racer = team > 0 && session.raceOn ? session.racers[team - 1] : null, touched = c.hit.wall + c.hit.bump > 0;
+  for (const ev of c.events.splice(0)) {
+    if (PART_SET.has(ev.kind)) {
+      fx.fragments.burst(c, team, wx, wy, ev.severe ? 16 : 9, true);
+      const ix = touched ? c.hit.x : P.x, iy = touched ? c.hit.y : P.y;
+      fx.impactSmoke(ix, P.h + 0.32, -iy, wx, -wy, 0.65, time);
+      fx.sparks(ix, P.h + 0.3, -iy, wx, -wy, 8, time);
+      if (team === 0) sound.cue('break');
+    } else if (ev.severe && team === 0) sound.cue('warn');
+    if (team === 0) hud.toast({ kind: 'info', text: ev.text });
+    else if (ev.severe && racer && ((ev.kind === 'engine' && ev.text.includes('FAILURE')) || ev.kind === 'nose' || ev.kind === 'rearWing')) session.news.push({ kind: 'info', text: `${racer.name} — ${ev.text.toLowerCase()}` });
+  }
 }
 
 /** Time of day follows the leader's share of the three laps: golden hour, sunset, then under the lamps. */
@@ -227,11 +258,11 @@ function frame(dt: number, draw = true) {
         if (session.awaitingClassification) return;
         wall = Math.max(wall, session.player.hit.wall);
         bump = Math.max(bump, session.player.hit.bump);
-        effects(session.player, 0, true);
+        effects(session.player, 0, true); drainEvents(session.player, 0);
         if (session.raceOn) {
-          for (let i = 0; i < session.rivals.length; i++) if (!session.racers[i].finished) effects(session.rivals[i], 4 + i * 4, false);
+          for (let i = 0; i < session.rivals.length; i++) if (!session.racers[i].finished) { effects(session.rivals[i], 4 + i * 4, false); drainEvents(session.rivals[i], i + 1); }
         }
-        else if (session.sparOn) effects(session.spar, 4, false);
+        else if (session.sparOn) { effects(session.spar, 4, false); drainEvents(session.spar, 1); }
       }
     });
     for (const n of session.news.splice(0)) hud.toast(n);
@@ -290,6 +321,7 @@ function frame(dt: number, draw = true) {
       rpm: session.phase === 'grid' ? session.revs : p.rpm, throttle: c.throttle, brake: c.brake, speed: p.speed, gear: p.gear,
       rho: Math.max(...p.rho), slide: Math.max(...p.slide), wake: p.wake, kerb: p.hit.kerb, wall, bump,
       tunnel: circuit.tunnel[p.centre.index] ? 1 : 0, raceOn: session.raceOn, paused: !running,
+      engine: p.engine, cooling: p.cooling,
     }, running ? dt : 0);
   }
   if (running) {

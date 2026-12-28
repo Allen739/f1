@@ -11,7 +11,7 @@ import { Sectors } from './sectors.ts';
 import { look, makeSurfaces, setMood } from './surfaces.ts';
 
 /** What the renderer needs to know about one car, already blended between physics steps. World axes: x east, y up, z south. */
-export type CarView = { wings: ArrayLike<number>; x: number; y: number; z: number; heading: number; pitch: number; roll: number; steer: number; spin: ArrayLike<number>; lift: ArrayLike<number>; team: number; light: number; /** 0 solid, 1 fully broken up into dots */ ghost: number };
+export type CarView = { wings: ArrayLike<number>; lost: ArrayLike<number>; x: number; y: number; z: number; heading: number; pitch: number; roll: number; steer: number; spin: ArrayLike<number>; lift: ArrayLike<number>; team: number; light: number; /** 0 solid, 1 fully broken up into dots */ ghost: number };
 export type Quality = { name: string; scale: number; shadow: number; crowd: number };
 export const QUALITY: Record<string, Quality> = {
   low: { name: 'Low', scale: 0.7, shadow: 1024, crowd: 0.4 }, medium: { name: 'Medium', scale: 0.85, shadow: 2048, crowd: 0.7 }, high: { name: 'High', scale: 1, shadow: 3072, crowd: 1 },
@@ -24,7 +24,7 @@ export class Stage {
   readonly renderer: THREE.WebGPURenderer; target!: THREE.RenderTarget; ink!: Ink;
   private sunCam = new THREE.OrthographicCamera(-REGION / 2, REGION / 2, REGION / 2, -REGION / 2, 0, 420); private carCam = new THREE.OrthographicCamera(-CAR_REGION / 2, CAR_REGION / 2, CAR_REGION / 2, -CAR_REGION / 2, 0, 120);
   private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
-  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 28), 28); private carGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
+  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
   private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; readonly materials!: Record<string, THREE.NodeMaterial>; sunlight!: ReturnType<typeof makeSurfaces>['sunlight'];
 
@@ -84,7 +84,7 @@ export class Stage {
   }
   private addCars() {
     const g = buildCar(0), q = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'nrm', 'tag', 'uv']) q.setAttribute(k, g.getAttribute(k)); q.setIndex(g.index);
-    this.carData.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 7; i++) q.setAttribute(`row${i}`, new THREE.InterleavedBufferAttribute(this.carData, 4, i * 4)); q.instanceCount = 0; this.carGeo = q;
+    this.carData.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 8; i++) q.setAttribute(`row${i}`, new THREE.InterleavedBufferAttribute(this.carData, 4, i * 4)); q.instanceCount = 0; this.carGeo = q;
     const m = new THREE.Mesh(q, this.materials.car); m.frustumCulled = false; m.renderOrder = -1; this.still(m); this.scene.add(m); const s = new THREE.Mesh(q, this.materials.carShadow); s.frustumCulled = false; this.still(s); this.carCasters.add(s);
   }
   private addBackdrop() {
@@ -108,7 +108,7 @@ export class Stage {
     cars.forEach((c, i) => { // columns of the rotation: right, up, back; the model looks down -z
       const ch = Math.cos(c.heading), sh = Math.sin(c.heading), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), cr = Math.cos(c.roll), sr = Math.sin(c.roll);
       const F = [ch * cp, sp, -sh * cp], R0 = [sh, 0, ch], U0 = [-ch * sp, cp, sh * sp], Rt = R0.map((v, k) => v * cr - U0[k] * sr), U = R0.map((v, k) => v * sr + U0[k] * cr), P = [c.x, c.y, c.z];
-      const o = i * 28, A = this.carData.array; for (let k = 0; k < 3; k++) { A[o + k * 4] = Rt[k]; A[o + k * 4 + 1] = U[k]; A[o + k * 4 + 2] = -F[k]; A[o + k * 4 + 3] = P[k]; } for (let k = 0; k < 4; k++) { A[o + 12 + k] = c.spin[k]; A[o + 16 + k] = c.lift[k]; } A[o + 20] = c.steer; A[o + 21] = c.team; A[o + 22] = Math.min(1.9, c.light) + 2 * Math.round(c.ghost * 8); A.set(c.wings, o + 24);
+      const o = i * 32, A = this.carData.array; for (let k = 0; k < 3; k++) { A[o + k * 4] = Rt[k]; A[o + k * 4 + 1] = U[k]; A[o + k * 4 + 2] = -F[k]; A[o + k * 4 + 3] = P[k]; } for (let k = 0; k < 4; k++) { A[o + 12 + k] = c.spin[k]; A[o + 16 + k] = c.lift[k]; } A[o + 20] = c.steer; A[o + 21] = c.team; A[o + 22] = Math.min(1.9, c.light) + 2 * Math.round(c.ghost * 8); A.set(c.wings, o + 24); let mask = 0; for (let k = 0; k < 8; k++) if (c.lost[k] > 0.5) mask |= 1 << k; A[o + 28] = mask;
     });
     this.carData.needsUpdate = true; this.carGeo.instanceCount = cars.length;
   }

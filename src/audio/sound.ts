@@ -6,7 +6,7 @@
 export type SoundFrame = {
   rpm: number; throttle: number; brake: number; speed: number; gear: number;
   rho: number; slide: number; wake: number; kerb: number; wall: number; bump: number;
-  tunnel: number; raceOn: boolean; paused: boolean;
+  tunnel: number; raceOn: boolean; paused: boolean; engine: number; cooling: number;
 };
 export type SoundStatus = { supported: boolean; unlocked: boolean; state: string; muted: boolean; paused: boolean };
 
@@ -17,7 +17,7 @@ export class Sound {
   private ctx: AudioContext | null = null; private master!: GainNode; private sfx!: GainNode;
   private osc: OscillatorNode[] = []; private engFilter!: BiquadFilterNode; private engGain!: GainNode;
   private scrubGain!: GainNode; private scrubFilter!: BiquadFilterNode; private windGain!: GainNode; private windFilter!: BiquadFilterNode;
-  private kerbGain!: GainNode; private crowdGain!: GainNode; private echoGain!: GainNode; private echo!: DelayNode;
+  private kerbGain!: GainNode; private crowdGain!: GainNode; private echoGain!: GainNode; private echo!: DelayNode; private hissGain!: GainNode;
   private muted = false; private paused = true; private lastWall = -9; private lastBump = -9; private lastCue = -9;
 
   /** Call from a trusted pointer, key or touch event. Safe to call repeatedly. */
@@ -69,6 +69,7 @@ export class Sound {
     const wind = chain('lowpass', 360, 0.7, 0); this.windFilter = wind.f; this.windGain = wind.g;
     const kerb = chain('bandpass', 150, 2.2, 0); this.kerbGain = kerb.g;
     const crowd = chain('bandpass', 620, 0.45, 0); this.crowdGain = crowd.g;
+    const hiss = chain('highpass', 2600, 0.6, 0); this.hissGain = hiss.g;
   }
 
   /** Once per drawn frame with the car's state. `dt` keeps impact triggers gentle when frames are long. */
@@ -77,14 +78,18 @@ export class Sound {
     const now = c.currentTime, quiet = f.paused || this.muted;
     const speed = Math.abs(f.speed), rpm = clamp(f.rpm, 1000, 14000), thr = clamp(f.throttle, 0, 1);
     // engine pitch follows rpm; reverse gets a slightly higher, tighter whine
-    const base = rpm / 60 * (f.gear < 0 ? 1.35 : 1.55) * (f.gear < 0 ? 1.12 : 1);
+    const engine = clamp(f.engine, 0, 1), failed = engine >= 1;
+    const base = rpm / 60 * (f.gear < 0 ? 1.35 : 1.55) * (f.gear < 0 ? 1.12 : 1) * (1 + (engine > 0.4 ? Math.sin(now * 61) * 0.035 * engine : 0));
     const mult = [1, 0.5, 1.503];
     for (let i = 0; i < this.osc.length; i++) this.osc[i].frequency.setTargetAtTime(clamp(base * mult[i], 28, 720), now, 0.028);
     const load = clamp(f.throttle + f.slide * 0.18, 0, 1.5);
     this.engFilter.frequency.setTargetAtTime(clamp(250 + rpm * 0.15 + load * 1400 + speed * 1.8, 180, 5600), now, 0.035);
     this.engFilter.Q.setTargetAtTime(1.1 + load * 1.2, now, 0.06);
-    const engVol = quiet ? 0 : (0.09 + 0.19 * thr + 0.07 * smooth(2500, 11500, rpm)) * (f.gear < 0 ? 0.85 : 1);
+    const health = failed ? 0.035 : 1 - 0.55 * engine;
+    const engVol = quiet ? 0 : (0.09 + 0.19 * thr + 0.07 * smooth(2500, 11500, rpm)) * (f.gear < 0 ? 0.85 : 1) * health;
     this.engGain.gain.setTargetAtTime(engVol, now, 0.03);
+    // coolant boiling off gives a thin hiss under the engine note
+    this.hissGain.gain.setTargetAtTime(quiet ? 0 : clamp((f.cooling - 0.4) * 0.28, 0, 0.2) * (0.35 + 0.65 * smooth(3, 36, speed)), now, 0.11);
     // tunnel echo builds up as they go under the roof
     this.echoGain.gain.setTargetAtTime(quiet ? 0 : 0.02 + 0.42 * clamp(f.tunnel, 0, 1), now, 0.14);
     // tyres scrub or lock
@@ -107,10 +112,18 @@ export class Sound {
 
   /** Short menu click. Plays even while the game is paused for a menu. */
   ui() { const c = this.ctx; if (!c || this.muted) return; const now = c.currentTime; if (now - this.lastCue < 0.03) return; this.lastCue = now; this.tone(620, 780, 0.055, 0.055); }
-  /** Starting light beep or the long GO tone. */
-  cue(kind: 'light' | 'go') {
+  /** Starting light beep, long GO tone, dashboard warning chime or the snap of a panel tearing off. */
+  cue(kind: 'light' | 'go' | 'warn' | 'break') {
     const c = this.ctx; if (!c || this.muted) return; const now = c.currentTime; if (now - this.lastCue < 0.12) return; this.lastCue = now;
-    if (kind === 'light') this.tone(440, 440, 0.13, 0.075); else this.tone(880, 1320, 0.42, 0.11);
+    if (kind === 'light') this.tone(440, 440, 0.13, 0.075);
+    else if (kind === 'go') this.tone(880, 1320, 0.42, 0.11);
+    else if (kind === 'warn') { this.tone(720, 620, 0.1, 0.07); this.tone(720, 540, 0.16, 0.07, 0.14); }
+    else {
+      this.tone(320, 70, 0.2, 0.13);
+      const src = c.createBufferSource(), buf = c.createBuffer(1, Math.floor(c.sampleRate * 0.18), c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.4;
+      src.buffer = buf; const f = this.filter(c, 'bandpass', 1900, 1.2), g = this.gain(c, 0.14); src.connect(f); f.connect(g); g.connect(this.sfx); src.start(now);
+    }
   }
   /** Podium fanfare when the results board opens: one rising call for a win, two notes for second or third. */
   fanfare(place: number) {

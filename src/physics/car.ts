@@ -9,6 +9,13 @@ export type Aids = { steering: boolean; traction: boolean; abs: boolean; autoGea
 export const AIDS_ON: Aids = { steering: true, traction: true, abs: true, autoGears: true };
 export const AIDS_OFF: Aids = { steering: false, traction: false, abs: false, autoGears: false };
 
+/** Detachable bodywork. Each piece has a visible mesh in the car model and a consequence in the handling model. */
+export type CarParts = { wingL: boolean; wingR: boolean; rearWing: boolean; nose: boolean; cover: boolean; mirrorL: boolean; mirrorR: boolean; barge: boolean };
+/** Order matches `Car.lost` and the extra instance rows the car shader reads. */
+export type PartKey = keyof CarParts;
+export const PART_KEYS: PartKey[] = ['wingL', 'wingR', 'rearWing', 'nose', 'cover', 'mirrorL', 'mirrorR', 'barge'];
+export type CarEvent = { kind: PartKey | 'engine' | 'cooling' | 'gearbox'; text: string; severe: boolean };
+
 const G = 9.81, SUB = 2;
 /** Fixed physics step. The game never passes anything else. */
 export const STEP = 1 / 120;
@@ -35,9 +42,32 @@ export class Car {
   wake = 0;
   /** Damage at the left/right ends of each aerofoil, also consumed by the vertex shader. */
   readonly wings = new Float32Array(4);
+  /** Bodywork that has torn off; `lost` packs the same flags as 0/1 for the shader. */
+  readonly parts: CarParts = { wingL: false, wingR: false, rearWing: false, nose: false, cover: false, mirrorL: false, mirrorR: false, barge: false };
+  readonly lost = new Float32Array(8);
+  /** Mechanical wear, 0 (fresh) to 1 (failed): engine, gearbox and cooling. */
+  engine = 0; gearbox = 0; cooling = 0;
+  /** Steering pull caused by asymmetric corner damage, in radians. */
+  pull = 0;
+  /** Everything that broke since the car was last placed on track, for toasts and audio. */
+  readonly events: CarEvent[] = [];
+  private readonly warned = { engine: false, cooling: false, gearbox: false, dead: false };
   get frontDamage() { return Math.max(this.wings[0], this.wings[1]); }
   get rearDamage() { return Math.max(this.wings[2], this.wings[3]); }
   get damage() { return Math.max(this.frontDamage, this.rearDamage); }
+  get engineFailed() { return this.engine >= 1; }
+  /** Short labels for the HUD and pause menu. */
+  get faults(): string[] {
+    const f: string[] = [], p = this.parts;
+    if (p.wingL && p.wingR) f.push('FRONT WING GONE'); else if (p.wingL) f.push('LEFT FRONT WING GONE'); else if (p.wingR) f.push('RIGHT FRONT WING GONE');
+    if (p.rearWing) f.push('REAR WING GONE');
+    if (p.nose) f.push('NOSE GONE');
+    if (p.cover) f.push('ENGINE COVER GONE');
+    if (this.engine >= 1) f.push('ENGINE FAILED'); else if (this.engine >= 0.5) f.push(`ENGINE ${Math.round(this.engine * 100)}%`);
+    if (this.cooling >= 0.45) f.push('COOLANT LEAK');
+    if (this.gearbox >= 0.55) f.push('GEARBOX');
+    return f;
+  }
   impact(deltaV: number, forward = this.spec.nose, left = 0) {
     const load = (Math.max(0, deltaV - 3) / 12) ** 2;
     if (!load) return;
@@ -47,6 +77,33 @@ export class Car {
     const bias = clamp(left / 0.88, -1, 1);
     this.wings[axle] = clamp(this.wings[axle] + energy * (1 + Math.min(bias, 0) * 0.94));
     this.wings[axle+1] = clamp(this.wings[axle+1] + energy * (1 - Math.max(bias, 0) * 0.94));
+    // Mechanical wear follows the same energy: frontal hits take out radiators, rear hits the engine and gearbox.
+    const force = Math.max(0, Math.min(load, 4) - 0.02);
+    if (axle === 0) { this.cooling += force * (0.24 + 0.12 * fraction); this.engine += force * 0.09; this.gearbox += force * 0.04; }
+    else { this.engine += force * (0.2 + 0.18 * fraction); this.gearbox += force * (0.16 + 0.14 * fraction); this.cooling += force * 0.08; }
+    this.cooling = Math.min(1, this.cooling); this.engine = Math.min(1, this.engine); this.gearbox = Math.min(1, this.gearbox);
+    this.updateParts();
+  }
+  /** Recompute the breakage flags from wing and mechanical damage, recording every new failure once. */
+  updateParts() {
+    const w = this.wings, p = this.parts, ev = this.events;
+    const broke = (slot: number, key: PartKey, text: string, severe = false) => {
+      if (p[key]) return; p[key] = true; this.lost[slot] = 1; ev.push({ kind: key, text, severe });
+    };
+    if (w[0] >= 0.42 || w[2] >= 0.6) broke(5, 'mirrorL', 'Left mirror torn off');
+    if (w[1] >= 0.42 || w[3] >= 0.6) broke(6, 'mirrorR', 'Right mirror torn off');
+    if (Math.max(w[0], w[1], w[2], w[3]) >= 0.5) broke(7, 'barge', 'Bargeboards ripped off');
+    if (w[0] >= 0.72) broke(0, 'wingL', 'Left front wing gone', true);
+    if (w[1] >= 0.72) broke(1, 'wingR', 'Right front wing gone', true);
+    if (Math.max(w[2], w[3]) >= 0.8) broke(2, 'rearWing', 'Rear wing torn off', true);
+    if (Math.max(w[0], w[1]) >= 0.94) broke(3, 'nose', 'Nose cone destroyed', true);
+    if (Math.max(w[2], w[3]) >= 0.88 || this.engine >= 0.88) broke(4, 'cover', 'Engine cover blown off', true);
+    if (!this.warned.cooling && this.cooling >= 0.45) { this.warned.cooling = true; ev.push({ kind: 'cooling', text: 'Coolant leak — engine overheating', severe: true }); }
+    if (!this.warned.engine && this.engine >= 0.6) { this.warned.engine = true; ev.push({ kind: 'engine', text: 'Engine smoking — power down', severe: true }); }
+    if (!this.warned.gearbox && this.gearbox >= 0.55) { this.warned.gearbox = true; ev.push({ kind: 'gearbox', text: 'Gearbox trouble — slow shifts', severe: false }); }
+    if (!this.warned.dead && this.engine >= 1) { this.warned.dead = true; ev.push({ kind: 'engine', text: 'ENGINE FAILURE — recover to continue', severe: true }); }
+    const asym = (w[0] + w[2]) - (w[1] + w[3]);
+    this.pull = Math.sign(asym) * Math.max(0, Math.abs(asym) - 0.06) * 0.022;
   }
   readonly hit = { x: 0, y: 0, wall: 0, wallSide: 0, floor: 0, kerb: 0, bump: 0 };
   accel = { x: 0, y: 0 };
@@ -66,7 +123,9 @@ export class Car {
   place(s: number, off: number, speed = 0) {
     const p = this.circuit.point(s, off), P = this.pose;
     P.x = p.x; P.y = p.y; P.heading = p.heading; P.h = p.h; P.roll = 0; P.steer = 0; P.pitch = this.circuit.at(this.circuit.slope, s);
-    this.wings.fill(0); this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
+    this.wings.fill(0); for (const k of PART_KEYS) this.parts[k] = false; this.lost.fill(0);
+    this.engine = this.gearbox = this.cooling = this.pull = 0; this.events.length = 0; this.warned.engine = this.warned.cooling = this.warned.gearbox = this.warned.dead = false;
+    this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
     this.omega.fill(speed / this.spec.wheelRadius); while (this.gear < 8 && this.engineSpeed() > 10500) this.gear++;
     this.centre.index = -1; probe(this.circuit, P.x, P.y, this.centre);
     for (let i = 0; i < 4; i++) { const c = this.contact[i]; c.index = this.centre.index; this.probeWheel(i); this.groundF[i] = c.h; P.wheelH[i] = c.h; P.spin[i] = 0; this.load[i] = this.staticLoad(i); this.rho[i] = this.slide[i] = 0; }
@@ -83,7 +142,12 @@ export class Car {
   step(input: Controls, aids: Aids) {
     copyPose(this.pose, this.last); this.hit.wall = this.hit.floor = this.hit.kerb = this.hit.bump = 0;
     const dt = STEP / SUB; for (let i = 0; i < SUB; i++) this.sub(input, aids, dt);
-    this.walls(); probe(this.circuit, this.pose.x, this.pose.y, this.centre); this.gearbox(input, aids);
+    this.walls(); probe(this.circuit, this.pose.x, this.pose.y, this.centre); this.shiftLogic(input, aids);
+    // A leaking radiator cooks the engine under load until the car is recovered.
+    if (this.cooling > 0.35 && this.engine < 1 && input.throttle > 0.2 && this.rpm > 4500) {
+      this.engine = Math.min(1, this.engine + STEP * 0.24 * (this.cooling - 0.35) * (0.3 + 0.7 * clamp(input.throttle)));
+      this.updateParts();
+    }
   }
 
   /** Slip at the rear axle, each tyre counted by the load it carries: a light inside wheel should not cry wolf. */
@@ -106,14 +170,14 @@ export class Car {
 
   private sub(input: Controls, aids: Aids, dt: number) {
     const c = this.spec, P = this.pose, v2 = this.vx * this.vx;
-    P.steer = this.steerAngle(input, aids);
+    P.steer = clamp(this.steerAngle(input, aids) + this.pull * (0.35 + 0.65 * smooth(3, 25, Math.abs(this.vx))), -c.steerMax, c.steerMax);
     // wake: less air means less drag on the straight and less grip in the corner, mostly at the front
-    const wake = clamp(this.wake), balance = c.aeroFront - 0.05 * wake;
-    const front = balance * (1 - 0.34 * this.frontDamage);
-    const rear = (1 - balance) * (1 - 0.36 * this.rearDamage);
+    const wake = clamp(this.wake), balance = c.aeroFront - 0.05 * wake, lost = this.parts;
+    const front = balance * (1 - 0.34 * this.frontDamage) * (1 - (lost.wingL ? 0.09 : 0) - (lost.wingR ? 0.09 : 0) - (lost.nose ? 0.22 : 0));
+    const rear = (1 - balance) * (1 - 0.36 * this.rearDamage) * (1 - (lost.rearWing ? 0.28 : 0) - (lost.cover ? 0.07 : 0));
     const down = c.downforce * v2 * (1 - 0.2 * wake) * (front + rear);
     const aeroF = front / (front + rear);
-    const drag = c.drag * (1 - 0.36 * wake + 0.11 * this.frontDamage + 0.15 * this.rearDamage) * v2 + c.rolling;
+    const drag = c.drag * (1 - 0.36 * wake + 0.11 * this.frontDamage + 0.15 * this.rearDamage + (lost.nose ? 0.08 : 0) + (lost.rearWing ? 0.06 : 0) + (lost.cover ? 0.04 : 0)) * v2 + c.rolling;
 
     // ---- suspension
     const comp = [0, 0, 0, 0], rate = [0, 0, 0, 0];
@@ -138,7 +202,8 @@ export class Car {
     if (this.shift > 0) this.shift -= dt;
     else {
       const full = Math.min((c.power / 1204) * (1 + 0.35 * (1 - x) - 0.55 * (1 - x) ** 2), (c.power * 9.5493) / Math.max(slipping, 3000));
-      torque = direct > c.redline ? 0 : full * throttleIn;
+      const health = this.engine >= 1 ? 0 : (1 - 0.5 * this.engine) * (1 - 0.18 * this.gearbox);
+      torque = direct > c.redline ? 0 : full * throttleIn * health;
       torque -= (1 - throttleIn) * c.engineBrake * 0.34 * smooth(3500, 11000, direct);
     }
     const drive = torque * ratio;
@@ -151,7 +216,8 @@ export class Car {
       const den = Math.max(Math.abs(lx), 3.2), w = this.omega[i];
       const sx = (w * R - lx) / den / t.peakRatio, sy = Math.atan2(ly, den) / t.peakAngle, rho = Math.hypot(sx, sy) + 1e-6;
       const heat = 1 - 0.075 * smooth(0.72, 1.15, this.temp[i]) - 0.03 * smooth(0.35, 0.1, this.temp[i]);
-      const max = muAt(t, this.load[i]) * this.load[i] * k.grip * heat, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
+      const bent = 1 - 0.06 * smooth(0.05, 0.6, front ? this.frontDamage : this.rearDamage);
+      const max = muAt(t, this.load[i]) * this.load[i] * k.grip * heat * bent, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
       // wheel spin, solved implicitly so it stays stable at any speed
       const slope = (max * 1.5 * R) / (den * t.peakRatio) * (rho < 1 ? 1 : 0.35), I = c.wheelInertia + (front ? 0 : 0.9) + dt * R * slope;
       let push = front ? 0 : drive / 2 + (i === 2 ? -lock : lock), brake = (brakeIn * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;
@@ -186,9 +252,9 @@ export class Car {
     const low = Math.max(comp[0], comp[1], comp[2], comp[3]); if (low > 0.031 && this.vx > 35) this.hit.floor = Math.max(this.hit.floor, clamp((low - 0.031) / 0.02));
   }
 
-  private gearbox(input: Controls, aids: Aids) {
+  private shiftLogic(input: Controls, aids: Aids) {
     const c = this.spec, rpm = this.engineSpeed(); this.shiftHold = Math.max(0, this.shiftHold - STEP); if (this.shift > 0) return;
-    const change = (d: number) => { this.gear += d; this.shift = d > 0 ? c.shiftTime : c.shiftTime * 0.6; this.shiftHold = d > 0 ? 0.22 : 0.09; };
+    const change = (d: number) => { const slow = 1 + 1.8 * this.gearbox; this.gear += d; this.shift = (d > 0 ? c.shiftTime : c.shiftTime * 0.6) * slow; this.shiftHold = (d > 0 ? 0.22 : 0.09) * slow; };
     if (aids.autoGears) {
       if (this.gear < 0) { // throttle (or the brake pedal, which was reverse throttle a moment ago) selects forward again
         if (input.throttle > 0.15) { this.gear = 1; this.shift = c.shiftTime; this.shiftHold = 0.15; } return;

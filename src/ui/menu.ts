@@ -6,7 +6,7 @@ import { PAD_ACTIONS, PAD_NAMES, type PadBindings, type Settings } from './setti
 
 /** Everything the title, pause and results panels need to render. */
 export type MenuState = {
-  route: string; position: number; lap: number; front: number; rear: number;
+  route: string; position: number; lap: number; front: number; rear: number; faults?: string[];
   distance: string; race: boolean; backend: string; best: string; results?: Result[];
   settings: Settings; capturing?: keyof PadBindings | null; touch?: boolean;
   career?: Career; standings?: Standing[]; reward?: Reward;
@@ -118,6 +118,7 @@ export class Menu {
       <span>${s.race ? `P${s.position} / 8 · LAP ${s.lap} / 3` : 'PRACTICE'}</span>
       <span>FRONT DAMAGE <b>${Math.round(s.front*100)}%</b></span>
       <span>REAR DAMAGE <b>${Math.round(s.rear*100)}%</b></span>
+      ${s.faults?.length ? `<span class="faults">${esc(s.faults.join(' · '))}</span>` : ''}
     </div>` : '';
     const opts = `<div class="row opts">${mode === 'pause' ? `<button data-a="light">Light: ${st.light}</button>` : ''}<button data-a="quality">Quality: ${s.settings.quality[0].toUpperCase() + s.settings.quality.slice(1)}</button>${this.toggle('sound', 'Sound', st.sound)}<button data-a="aids">All helps: ${a.steering && a.traction && a.abs && a.autoGears ? 'on' : a.steering ? 'mixed' : 'off'}</button>${s.race ? '' : `<button data-a="spar">Practice ghost: ${st.spar ? 'on' : 'off'}</button>`}<button data-a="camera">Camera: ${st.view}</button></div>`;
     const info = `<p class="bestline">${s.best ? `All-time best <b>${s.best}</b>` : 'Best lap &nbsp; —'}${mode === 'title' ? ` · ${esc(s.backend)}` : ''}</p>`;

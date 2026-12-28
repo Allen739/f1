@@ -167,7 +167,7 @@ export class Session {
       if (r.finished) continue;
       const s = r.car.centre.s; let ds = s - r.prevS; ds -= Math.round(ds / L) * L; r.prevS = s; r.dist += ds;
       // A spun car must not sit across the racing line for the rest of the race.
-      r.stalled = ds < STEP * 1.5 && this.time > 2 ? r.stalled + STEP : 0;
+      r.stalled = (ds < STEP * 1.5 || (r.car.engineFailed && r.car.speed < 5)) && this.time > 2 ? r.stalled + STEP : 0;
       if (!r.finished && r.stalled > 2.5 && this.repair(r.car)) {
         r.stalled = r.passUntil = 0; r.driver.reset(); r.penalty += RECOVER_PENALTY;
       }
@@ -239,7 +239,7 @@ export class Session {
     // An alternate line through a hairpin has less margin than the optimal arc.
     const bend = smooth(0.006, 0.035, Math.abs(turn));
     const caution = bend * smooth(0.5, 3.5, Math.abs(drv.offset)) * (0.14 - 0.05 * r.nerve);
-    drv.pace = clamp(pace * rhythm * (1 - 0.065 * car.damage - caution), 0.4, 1);
+    drv.pace = clamp(pace * rhythm * (1 - 0.065 * car.damage - 0.1 * smooth(0.15, 1, car.engine) - 0.05 * smooth(0.3, 1, car.gearbox) - caution), 0.4, 1);
   }
 
   /** Metres to the sparring car, positive when it is ahead. */

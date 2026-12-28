@@ -36,18 +36,20 @@ export class Fragments {
     this.geometry.setDrawRange(0,0);
     stage.add(new THREE.Mesh(this.geometry,m),4);
   }
-  burst(car: Car, team: number, vx: number, vy: number, severity: number) {
-    const r = this.random;
-    for(let i=0;i<Math.min(16,Math.floor(severity*0.65));i++) {
+  /** Shards from a scrape. `big` scatters larger painted panels when a whole part tears off. */
+  burst(car: Car, team: number, vx: number, vy: number, severity: number, big = false) {
+    const r = this.random, hit = car.hit.wall + car.hit.bump > 0 || Math.abs(car.hit.x) + Math.abs(car.hit.y) > 0.001;
+    const x = hit ? car.hit.x : car.pose.x, y = hit ? car.hit.y : car.pose.y, h = car.pose.h + (hit ? 0.34 : 0.46);
+    for(let i=0;i<(big ? 12 : Math.min(16,Math.floor(severity*0.65)));i++) {
       const p=this.parts[this.next]; this.next=(this.next+1)%CAPACITY;
       if (p.life<=0) this.live++;
-      p.x=car.hit.x; p.y=car.hit.y; p.h=car.pose.h+0.34;
+      p.x=x; p.y=y; p.h=h;
       p.ground.index=car.centre.index;
       const carry=0.24+r()*0.48;
-      p.vx=carry*vx+(r()-0.5)*12; p.vy=carry*vy+(r()-0.5)*12;
+      p.vx=carry*vx+(r()-0.5)*(big?9:12); p.vy=carry*vy+(r()-0.5)*(big?9:12);
       p.up=1+r()*5; p.angle=r()*6.28; p.spin=(r()-0.5)*44;
-      p.size=0.045+r()*0.14; p.life=1.35+r()*1.6;
-      p.role=i%3===0 ? ROLE.CAR0+team*3 : ROLE.CARBON;
+      p.size=big ? 0.085+r()*0.2 : 0.045+r()*0.14; p.life=big ? 1.9+r()*2.1 : 1.35+r()*1.6;
+      p.role=(big ? i%2===0 : i%3===0) ? ROLE.CAR0+team*3 : ROLE.CARBON;
     }
   }
   step(circuit: Circuit, dt: number) {

@@ -195,6 +195,16 @@ export function makeSurfaces(maps: Maps) {
     const tail = smoothstep(1.94, 2.38, P0.z).mul(mix(wings.z, wings.w, side)).mul(smoothstep(0.4, 0.8, P0.y));
     const fold = abs(P0.x).mul(0.34).add(0.06);
     p.addAssign(vec3(P0.x.mul(nose.add(tail)).mul(-0.16), nose.mul(fold).sub(tail.mul(fold.add(0.15))), nose.mul(0.44).sub(tail.mul(0.21))));
+    // Detachable bodywork: the physics model clears a bit per torn-off piece and the matching vertices fold into nothing.
+    const bits = row(7).x.add(0.5).toInt(), has = (k: number) => bits.div(int(1 << k)).mod(int(2)).equal(int(1));
+    const gone = part.equal(int(PART.WING_L)).and(has(0))
+      .or(part.equal(int(PART.WING_R)).and(has(1)))
+      .or(part.equal(int(PART.REAR_WING)).and(has(2))).or(part.equal(int(PART.SPONSOR)).and(has(2))).or(part.equal(int(PART.NUM_WING)).and(has(2)))
+      .or(part.equal(int(PART.NOSE)).and(has(3))).or(part.equal(int(PART.NUM_NOSE)).and(has(3)))
+      .or(part.equal(int(PART.COVER)).and(has(4))).or(part.equal(int(PART.NUM_FIN)).and(has(4)))
+      .or(part.equal(int(PART.MIRROR_L)).and(has(5))).or(part.equal(int(PART.MIRROR_R)).and(has(6)))
+      .or(part.equal(int(PART.BARGE)).and(has(7)));
+    p.assign(select(gone, vec3(0, 0, 0), p));
     const h = vec4(p, 1), W = vec3(dot(row(0), h), dot(row(1), h), dot(row(2), h)), Nw = vec3(dot(row(0).xyz, n), dot(row(1).xyz, n), dot(row(2).xyz, n));
     return { W, Nw, part, C };
   };
@@ -206,12 +216,13 @@ export function makeSurfaces(maps: Maps) {
     const C = row(5), team = C.y, r0 = byte(tag.x), r1 = byte(tag.y), shift = (r: N) => select(r.greaterThanEqual(int(ROLE.CAR0)), r.add(team.mul(3).add(0.5).toInt()), r), a = shift(r0), b = shift(r1), part = tag.w.mul(255);
     const L = FLAT(look.pal.element(a)), L2 = FLAT(look.pal.element(b));
     const info = FLAT(vec4(part, tag.z, team, C.z.mod(2))), ghost = FLAT(floor(C.z.mul(0.5)).div(8)), role = FLAT(a.toFloat());
+    const worn = FLAT(clamp(max(max(row(6).x, row(6).y), max(row(6).z, row(6).w)), 0, 1));
     car.vertexNode = Fn(() => { const w = both().toVar(); W.assign(w); const n = normalize(vNormal), s = n.mul(select(dot(n, look.sun).greaterThan(0), float(0.045), float(-0.045))); vsh.assign(look.shadowM.mul(vec4(w.add(s), 1)).xyz); return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(w, 1)); })();
     car.fragmentNode = Fn(() => {
       const dissolve = hash2(floor(screenCoordinate.xy.div(look.px.mul(2.4))));
       Discard(ghost.greaterThan(0.02).and(dissolve.lessThan(ghost.mul(0.98))));
       const view = cameraPosition.sub(W), dist = length(view).toVar(), V = view.div(dist), n = normalize(vNormal).toVar(); n.assign(n.mul(select(dot(n, V).lessThan(0), float(-1), float(1))));
-      const l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5), q = uv.toVarying();
+      const l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5).or(info.x.greaterThan(17.5)), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5), q = uv.toVarying();
       const glyph = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt()));
       const t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(glyph.add(1).sub(q.y).div(LETTER_ROWS)))).r;
       const tw = fwidth(t0).mul(0.6).add(0.02), mask = smoothstep(float(0.5).sub(tw), tw.add(0.5), t0);
@@ -227,6 +238,8 @@ export function makeSurfaces(maps: Maps) {
       col.addAssign(look.sunCol.mul(pow(max(dot(n, H), 0), 90)).mul(sh).mul(look.sunOn).mul(paint.mul(0.6).add(0.35)).mul(1.55));
       const lm = dot(col, vec3(0.3, 0.6, 0.1));
       col.assign(max(vec3(0, 0, 0), mix(vec3(lm, lm, lm), col, 1.22)));
+      // Scuffed, dusty paint where the bodywork has taken a beating.
+      col.assign(mix(col, col.mul(vec3(0.62, 0.58, 0.55)).add(vec3(0.03, 0.026, 0.022)), worn.mul(0.4)));
       col.assign(atmosphere(col, W, dist));
       // Tail lamps brighten under braking and after dark; the lamp clusters glow warm at night.
       const isLight = step(abs(info.x.sub(PART.LIGHT)), 0.5), brake = smoothstep(0.3, 0.75, info.w), tailAmt = max(brake.mul(0.86), isLight.mul(night).mul(0.62));
