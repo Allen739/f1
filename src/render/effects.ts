@@ -2,52 +2,128 @@ import * as THREE from 'three/webgpu';
 import { Fragments } from './fragments.ts';
 import { clamp, rng } from '../core/maths.ts';
 import type { Stage } from './stage.ts';
-import { enc, look, T, two } from './surfaces.ts';
+import { enc, hash2, look, T, two } from './surfaces.ts';
 type N = any;
-const { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, Discard, exp, float, fract, length, log2, max, min, mix, select, sin, smoothstep, step, varying, vec2, vec3, vec4, atan, normalize, abs, dot, floor } = T;
+const {
+  attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, Discard, dot, exp, float, floor, fract, int, length,
+  log2, max, mix, select, sin, cos, smoothstep, sqrt, step, varying, vec2, vec3, vec4, atan, normalize, abs, clamp: saturate,
+} = T;
 
-const PUFFS = 420, SKIDS = 1400;
+const PUFFS = 1200, SKIDS = 1400, STRIDE = 16;
 const quad = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
+/** Soft value noise for the billows, evaluated in the sprite's own rotating frame. */
+const vnoise = (p: N) => {
+  const i = floor(p), f = fract(p), u = f.mul(f).mul(f.mul(-2).add(3));
+  const a = hash2(i), b = hash2(i.add(vec2(1, 0))), c = hash2(i.add(vec2(0, 1))), d = hash2(i.add(vec2(1, 1)));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+};
 
 /**
- * Smoke, sparks, tyre marks and broken carbon. Each puff is written to the card once, at birth; its whole life is then
- * worked out in the vertex shader from the clock, so a hundred puffs cost the processor nothing.
- * Puffs are soft solid shapes; the post pass lets their warm light glow.
+ * Tyre smoke, steam, sparks, impact dust, tyre marks and broken carbon. Each puff is written to the card once, at
+ * birth; its whole life is then worked out in the vertex shader from the clock, so hundreds of puffs cost the
+ * processor nothing. Smoke sprites turn and billow with noise, shade like sunlit puffs and fade softly at the edges;
+ * sparks are velocity-aligned streaks drawn in an additive pass over the same buffer.
+ *
+ * Kinds: 0 tyre smoke, 1 spark, 2 dust, 3 steam, 4 engine/oil smoke, 5 impact dust, 6 flame.
  */
 export class Effects {
-  private puffs = new THREE.InstancedInterleavedBuffer(new Float32Array(PUFFS * 12).fill(-99), 12); private skids = new THREE.InstancedInterleavedBuffer(new Float32Array(SKIDS * 8), 8);
+  private puffs = new THREE.InstancedInterleavedBuffer(new Float32Array(PUFFS * STRIDE).fill(-99), STRIDE); private skids = new THREE.InstancedInterleavedBuffer(new Float32Array(SKIDS * 8), 8);
   private nextPuff = 0; private nextSkid = 0; private skidCount = 0; private r = rng(11); private skidGeo = quad();
   readonly fragments: Fragments;
   constructor(stage: Stage) {
     this.fragments = new Fragments(stage);
     const clip = (p: N) => cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(p, 1)), P = attribute('position', 'vec3');
-    { // puffs: a = place + birth, b = push + life, c = size, kind (0 smoke, 1 spark, 2 dust), seed
-      const g = quad(); this.puffs.setUsage(THREE.DynamicDrawUsage); ['pa', 'pb', 'pc'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.puffs, 4, i * 4))); g.instanceCount = PUFFS;
-      const a = attribute('pa', 'vec4'), b = attribute('pb', 'vec4'), c = attribute('pc', 'vec4'), age = look.time.sub(a.w), t = age.div(b.w), alive = step(0, age).mul(step(t, 1)), spark = c.y.greaterThan(0.5).and(c.y.lessThan(1.5)), drag = select(spark, float(1.1), float(2.6));
-      const place = (s: N) => a.xyz.add(b.xyz.mul(float(1).sub(exp(s.mul(drag).negate())).div(drag))).add(vec3(0, select(spark, s.mul(s).mul(-4.9), s.mul(0.55)), 0));
-      const grow = smoothstep(0, 0.22, t).mul(0.75).add(t.mul(0.55)).mul(float(1).sub(smoothstep(0.62, 1, t))), size = select(spark, float(0.022).mul(float(1).sub(t)).mul(P.y.mul(0.46).add(0.55)), c.x.mul(grow).mul(smoothstep(2.2, 6.5, length(cameraPosition.sub(place(age)))))).mul(alive), now = place(age), was = place(max(age.sub(0.035), 0));
-      const right = cameraWorldMatrix.element(T.int(0)).xyz, up = cameraWorldMatrix.element(T.int(1)).xyz, along = now.sub(was).add(vec3(0.0001, 0, 0)), across = normalize(along.cross(cameraPosition.sub(now)));
-      const w = select(spark, mix(was, now, P.y.mul(0.5).add(0.5)).add(across.mul(P.x.mul(size))), now.add(right.mul(P.x.mul(size))).add(up.mul(P.y.mul(size)))).add(vec3(0, select(spark, float(0), size.mul(0.35)), 0)), q = clip(w).toVar(), xy = varying(P.xy), info = varying(vec4(c.y, c.z, q.w, t));
-      const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.name = 'puffs'; m.vertexNode = q;
-      m.fragmentNode = two(() => {
-        const isSpark = info.x.greaterThan(0.5).and(info.x.lessThan(1.5)), th = atan(xy.y, xy.x), edge = float(0.8).add(sin(th.mul(5).add(info.y.mul(40))).mul(0.09)).add(sin(th.mul(3).sub(info.y.mul(70))).mul(0.08)), r = length(xy); Discard(isSpark.not().and(r.greaterThan(edge)));
-        const shade = smoothstep(0.02, -0.02, dot(xy, vec2(-0.45, 0.75)).add(0.18).add(sin(xy.x.mul(6)).mul(0.05))), dust = info.x.greaterThan(1.5), white = select(dust, vec3(1, 0.86, 0.66), mix(vec3(0.57,0.60,0.64),vec3(0.93,0.91,0.86),smoothstep(0.05,0.67,info.w))), col = mix(white, white.mul(look.tint).mul(1.12), shade), hot = mix(vec3(1, 0.98, 0.8), vec3(1, 0.27, 0.045), info.w);
-        return [vec4(select(isSpark, hot, col), 1), vec4(fract(info.y.mul(7.3)), fract(info.y.mul(3.1).add(0.4)), select(isSpark, float(0), float(0.8)), log2(max(info.z, 1)).div(12))];
+    { // puffs: pa = place + birth, pb = push + life, pc = size, kind, seed, unused, pd = spin, opacity, buoyancy, spin rate
+      const g = quad(); this.puffs.setUsage(THREE.DynamicDrawUsage); ['pa', 'pb', 'pc', 'pd'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.puffs, 4, i * 4))); g.instanceCount = PUFFS;
+      const a = attribute('pa', 'vec4'), b = attribute('pb', 'vec4'), c = attribute('pc', 'vec4'), d = attribute('pd', 'vec4');
+      const age = look.time.sub(a.w), t = age.div(b.w), alive = step(0, age).mul(step(t, 1));
+      const kind = c.y, spark = kind.greaterThan(0.5).and(kind.lessThan(1.5)), flat = kind.greaterThan(1.5).and(kind.lessThan(2.5)), flame = kind.greaterThan(5.5);
+      // Shared motion: velocity with exponential drag, buoyancy or gravity, and a slow turbulent curl that grows with age.
+      const drag = select(spark, float(1.0), select(kind.greaterThan(2.5), float(3.0), float(2.1)));
+      const place = (s: N) => a.xyz
+        .add(b.xyz.mul(float(1).sub(exp(s.mul(drag).negate())).div(drag)))
+        .add(vec3(0, select(spark, s.mul(s).mul(-4.9), s.mul(d.z).add(s.mul(s).mul(0.2))), 0))
+        .add(vec3(sin(s.mul(1.6).add(c.z.mul(31.0))), sin(s.mul(1.25).add(c.z.mul(17.0))).mul(0.35), cos(s.mul(1.85).add(c.z.mul(23.0)))).mul(s.mul(s).mul(select(spark, float(0), float(0.16)))));
+      const grow = smoothstep(0, 0.1, t).mul(0.46).add(t.pow(0.62).mul(1.5));
+      const size = select(spark, float(0.032).mul(float(1).sub(t.mul(0.55))), c.x.mul(grow).mul(smoothstep(2.0, 7.0, length(cameraPosition.sub(place(age)))))).mul(alive);
+      const now = place(age), was = place(max(age.sub(0.035), 0));
+      const right = cameraWorldMatrix.element(int(0)).xyz, up = cameraWorldMatrix.element(int(1)).xyz;
+      const spin = d.x.add(age.mul(d.w)), cs = cos(spin), sn = sin(spin), qx = P.x.mul(cs).sub(P.y.mul(sn)), qy = P.x.mul(sn).add(P.y.mul(cs));
+      const aspect = select(flat, float(0.55), float(1.0));
+      const along = now.sub(was).add(vec3(0.0001, 0, 0)), across = normalize(along.cross(cameraPosition.sub(now)));
+      const bill = now.add(right.mul(qx.mul(size))).add(up.mul(qy.mul(size).mul(aspect))).add(up.mul(size.mul(select(spark, float(0.0), select(flat, float(0.3), float(0.52))))));
+      const streak = mix(was, now, P.y.mul(0.5).add(0.5)).add(across.mul(P.x.mul(size)));
+      const w = select(spark, streak, bill), q = clip(w).toVar();
+      const xy = varying(P.xy), info = varying(vec4(kind, c.z, age, t)), vop = varying(d.y), vw = varying(q.w);
+      // ---- smoke, dust, steam and flame: soft lit billboards
+      const smokeM = new THREE.NodeMaterial(); smokeM.side = THREE.DoubleSide; smokeM.name = 'smoke'; smokeM.transparent = true; smokeM.depthWrite = false; smokeM.vertexNode = q;
+      smokeM.fragmentNode = two(() => {
+        const K = info.x, seed = info.y, age = info.z, tt = info.w, r = length(xy), isSpark = K.greaterThan(0.5).and(K.lessThan(1.5)), isFlame = K.greaterThan(5.5);
+        Discard(isSpark.or(r.greaterThan(1.02)));
+        // Two octaves of noise drifting with the puff erode the silhouette into soft, uneven wisps.
+        const drift = vec2(age.mul(0.2).add(seed.mul(5.0)), age.mul(-0.14).add(seed.mul(2.3)));
+        const n1 = vnoise(xy.mul(1.65).add(vec2(seed.mul(37.1), seed.mul(17.3))).add(drift));
+        const n2 = vnoise(xy.mul(3.5).add(vec2(seed.mul(11.3), seed.mul(29.7))).sub(drift.mul(0.8)));
+        const n = n1.mul(0.64).add(n2.mul(0.36));
+        const den = smoothstep(1.0, 0.1, r.add(n.sub(0.5).mul(0.46)));
+        // A pseudo-sphere normal lit by the sun's direction on screen: sunlit billows, cooler shaded undersides.
+        const camR = cameraWorldMatrix.element(int(0)).xyz, camU = cameraWorldMatrix.element(int(1)).xyz;
+        const Ls = normalize(vec3(dot(look.sun, camR), dot(look.sun, camU), 0.6).add(vec3(0.0001, 0, 0)));
+        const nz = sqrt(max(0, float(1).sub(r.mul(r)))), N = normalize(vec3(xy.x, xy.y, nz.add(0.18)));
+        const shade = saturate(dot(N, Ls).mul(0.55).add(0.5), 0, 1);
+        const sunC = mix(look.sunCol, vec3(1, 1, 1), float(0.42));
+        const sun = sunC.mul(look.sunOn).mul(shade).mul(1.12);
+        const amb = mix(look.gndAmb, look.skyAmb, xy.y.mul(0.25).add(0.62)).mul(0.85).add(vec3(0.06, 0.06, 0.07));
+        const lit = sun.add(amb).mul(n.mul(0.36).add(0.72)).mul(0.78);
+        const albedo = select(isFlame, vec3(1.0, 0.42, 0.08),
+          select(K.greaterThan(4.5), vec3(0.58, 0.54, 0.48),
+          select(K.greaterThan(3.5), vec3(0.19, 0.18, 0.19),
+          select(K.greaterThan(2.5), vec3(0.86, 0.89, 0.94),
+          select(K.greaterThan(1.5), vec3(0.70, 0.56, 0.40), vec3(0.80, 0.82, 0.86))))));
+        const col = select(isFlame, mix(vec3(1, 0.9, 0.55), vec3(1, 0.25, 0.04), saturate(tt.mul(1.2), 0, 1)), enc(clamp(albedo.mul(lit), 0, 1)));
+        const near = smoothstep(0.9, 2.6, vw);
+        const fade = smoothstep(0, 0.04, tt).mul(float(1).sub(smoothstep(0.32, 0.96, tt)));
+        const alpha = den.mul(n.mul(0.36).add(0.64)).mul(vop).mul(fade).mul(near).mul(select(isFlame, float(1.15), float(1.1)));
+        return [vec4(col, saturate(alpha, 0, 0.9)), vec4(0)];
       });
-      stage.add(new THREE.Mesh(g, m), 6);
+      stage.add(new THREE.Mesh(g, smokeM), 6);
+      // ---- sparks and flames: additive streaks over the same buffer
+      const sparkM = new THREE.NodeMaterial(); sparkM.side = THREE.DoubleSide; sparkM.name = 'sparks'; sparkM.transparent = true; sparkM.depthWrite = false; sparkM.blending = THREE.AdditiveBlending; sparkM.vertexNode = q;
+      sparkM.fragmentNode = two(() => {
+        const K = info.x, tt = info.w, r = length(xy);
+        Discard(K.lessThan(0.5).or(K.greaterThan(1.5)));
+        const core = smoothstep(1.0, 0.1, abs(xy.x)).mul(smoothstep(1.0, 0.4, abs(xy.y)));
+        const hot = mix(vec3(1, 0.7, 0.28), vec3(1, 0.16, 0.02), saturate(tt, 0, 1));
+        return [vec4(hot.mul(core.mul(1.05)), saturate(core, 0, 1)), vec4(0)];
+      });
+      stage.add(new THREE.Mesh(g, sparkM), 7);
+      void flame; void clip; void atan; void log2;
     }
     { // tyre marks: from, width; to, strength. They borrow the road's identity so no ink line runs round them
       const g = this.skidGeo; this.skids.setUsage(THREE.DynamicDrawUsage); g.setAttribute('sa', new THREE.InterleavedBufferAttribute(this.skids, 4, 0)); g.setAttribute('sb', new THREE.InterleavedBufferAttribute(this.skids, 4, 4)); g.instanceCount = 0;
       const a = attribute('sa', 'vec4'), b = attribute('sb', 'vec4'), d = b.xyz.sub(a.xyz), n = normalize(vec3(d.z, 0, d.x.negate())), w = mix(a.xyz, b.xyz, P.y.mul(0.52).add(0.5)).add(n.mul(P.x.mul(a.w))).add(vec3(0, 0.016, 0)), q = clip(w).toVar(), v = varying(vec4(P.x, dot(w.xz, vec2(1, 1)), q.w, b.w)), sh = varying(look.shadowM.mul(vec4(w, 1)).xyz);
       const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.name = 'skids'; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.vertexNode = q; const lit = stage.sunlight(sh);
-      m.fragmentNode = two(() => { const grain = fract(sin(floor(v.y.mul(5)).mul(12.99).add(floor(v.x.mul(4)).mul(78.2))).mul(4375.5)), edge = abs(v.x).add(grain.mul(0.35)); Discard(edge.greaterThan(v.w.mul(0.9).add(0.35))); const t = lit; return [vec4(enc(look.pal.element(T.int(0))).mul(mix(vec3(0.52, 0.47, 0.58), vec3(0.36, 0.32, 0.44), v.w)).mul(mix(look.tint, vec3(1), t)), max(t, 0.5)), vec4(0, 0, 0.71 * 0.48 + 0.52, log2(max(v.z, 1)).div(12))]; });
+      m.fragmentNode = two(() => { const grain = fract(sin(floor(v.y.mul(5)).mul(12.99).add(floor(v.x.mul(4)).mul(78.2))).mul(4375.5)), edge = abs(v.x).add(grain.mul(0.35)); Discard(edge.greaterThan(v.w.mul(0.9).add(0.35))); const t = lit; return [vec4(enc(look.pal.element(int(0))).mul(mix(vec3(0.52, 0.47, 0.58), vec3(0.36, 0.32, 0.44), v.w)).mul(mix(look.tint, vec3(1), t)), max(t, 0.5)), vec4(0)]; });
       stage.add(new THREE.Mesh(g, m), 1);
     }
   }
-  private emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, kind: number, t: number) { const o = this.nextPuff * 12, a = this.puffs.array; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = t; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = life; a[o + 8] = size; a[o + 9] = kind; a[o + 10] = this.r(); a[o + 11] = 0; this.nextPuff = (this.nextPuff + 1) % PUFFS; this.puffs.needsUpdate = true; }
-  smoke(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.3, y + 0.1, z + (r() - 0.5) * 0.3, vx * 0.22 + (r() - 0.5) * 2.4, 0.4 + r() * 1.0, vz * 0.22 + (r() - 0.5) * 2.4, 0.42 + r() * 0.4 + amount * 0.3, 0.26 + amount * 0.3 + r() * 0.2, 0, t); }
-  dust(x: number, y: number, z: number, vx: number, vz: number, t: number) { const r = this.r; this.emit(x, y + 0.05, z, vx * 0.2 + (r() - 0.5) * 2, 0.5 + r(), vz * 0.2 + (r() - 0.5) * 2, 0.5 + r() * 0.3, 0.26 + r() * 0.2, 2, t); }
-  sparks(x: number, y: number, z: number, vx: number, vz: number, n: number, t: number) { const r = this.r; for (let i = 0; i < n; i++) this.emit(x + (r() - 0.5) * 0.7, y + 0.05, z + (r() - 0.5) * 0.7, vx * (0.45 + r() * 0.4) + (r() - 0.5) * 7, 1 + r() * 4.5, vz * (0.45 + r() * 0.4) + (r() - 0.5) * 7, 0.3 + r() * 0.5, 0, 1, t); }
+  private emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, kind: number, t: number, opacity: number, buoy: number, spin: number) {
+    const o = this.nextPuff * STRIDE, a = this.puffs.array;
+    a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = t; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = life;
+    a[o + 8] = size; a[o + 9] = kind; a[o + 10] = this.r(); a[o + 11] = 0; a[o + 12] = this.r() * 6.283; a[o + 13] = opacity; a[o + 14] = buoy; a[o + 15] = spin;
+    this.nextPuff = (this.nextPuff + 1) % PUFFS; this.puffs.needsUpdate = true;
+  }
+  /** Dense, billowing rubber smoke from a sliding tyre. Call a few times per step for a continuous plume. */
+  smoke(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.42, y + 0.05, z + (r() - 0.5) * 0.42, vx * 0.34 + (r() - 0.5) * 1.8, 0.3 + r() * 0.8 + amount * 0.5, vz * 0.34 + (r() - 0.5) * 1.8, 1.25 + r() * 1.15 + amount * 0.55, 0.4 + amount * 0.32 + r() * 0.16, 0, t, 0.4 + amount * 0.28 + r() * 0.1, 0.45 + amount * 0.55 + r() * 0.25, (r() - 0.5) * 1.5); }
+  /** Dry sandy dust kicked up on the apron. */
+  dust(x: number, y: number, z: number, vx: number, vz: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.5, y + 0.04, z + (r() - 0.5) * 0.5, vx * 0.24 + (r() - 0.5) * 1.6, 0.25 + r() * 0.6, vz * 0.24 + (r() - 0.5) * 1.6, 1.1 + r() * 1.0, 0.34 + r() * 0.25, 2, t, 0.3 + r() * 0.1, 0.12 + r() * 0.18, (r() - 0.5) * 0.7); }
+  /** Coolant steam: thin, white and quick to rise. */
+  steam(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.25, y, z + (r() - 0.5) * 0.25, vx * 0.5 + (r() - 0.5) * 1.2, 0.8 + r() * 1.0 + amount * 0.6, vz * 0.5 + (r() - 0.5) * 1.2, 0.75 + r() * 0.8 + amount * 0.4, 0.16 + amount * 0.16 + r() * 0.08, 3, t, 0.18 + amount * 0.14 + r() * 0.06, 1.5 + amount * 0.8 + r() * 0.4, (r() - 0.5) * 1.8); }
+  /** Oil and engine smoke: dark, slow and hanging over the car; `fire` mixes in a few orange flame licks. */
+  oil(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number, fire = false) { const r = this.r; const flame = fire && r() < 0.4; this.emit(x + (r() - 0.5) * 0.3, y, z + (r() - 0.5) * 0.3, vx * 0.5 + (r() - 0.5) * 1.4, 0.4 + r() * 0.9 + amount * 0.6, vz * 0.5 + (r() - 0.5) * 1.4, 1.1 + r() * 1.1 + amount * 0.6, (flame ? 0.14 : 0.3) + amount * 0.26 + r() * 0.14, flame ? 6 : 4, t, 0.34 + amount * 0.26 + r() * 0.08, 0.9 + amount * 0.7 + r() * 0.3, (r() - 0.5) * 1.2); }
+  /** Pale dust and debris smoke from a heavy impact. */
+  impactSmoke(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; for (let i = 0; i < 2; i++) this.emit(x + (r() - 0.5) * 0.5, y + r() * 0.2, z + (r() - 0.5) * 0.5, vx * (0.25 + r() * 0.2) + (r() - 0.5) * 3.2, 0.4 + r() * 1.2, vz * (0.25 + r() * 0.2) + (r() - 0.5) * 3.2, 0.95 + r() * 0.95 + amount * 0.25, 0.38 + amount * 0.24 + r() * 0.2, 5, t, 0.3 + amount * 0.16 + r() * 0.08, 0.35 + r() * 0.4, (r() - 0.5) * 1.6); }
+  sparks(x: number, y: number, z: number, vx: number, vz: number, n: number, t: number) { const r = this.r; for (let i = 0; i < n; i++) this.emit(x + (r() - 0.5) * 0.55, y + 0.03 + r() * 0.14, z + (r() - 0.5) * 0.55, vx * (0.5 + r() * 0.45) + (r() - 0.5) * 7.5, 1.2 + r() * 4.6, vz * (0.5 + r() * 0.45) + (r() - 0.5) * 7.5, 0.26 + r() * 0.46, 0, 1, t, 1, 0, 0); }
   skid(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, width: number, strength: number) { const o = this.nextSkid * 8, a = this.skids.array; a[o] = x0; a[o + 1] = y0; a[o + 2] = z0; a[o + 3] = width; a[o + 4] = x1; a[o + 5] = y1; a[o + 6] = z1; a[o + 7] = clamp(strength); this.nextSkid = (this.nextSkid + 1) % SKIDS; this.skidCount = Math.min(SKIDS, this.skidCount + 1); this.skidGeo.instanceCount = this.skidCount; this.skids.needsUpdate = true; }
   clear() { this.skidCount = this.nextSkid = 0; this.skidGeo.instanceCount = 0; this.puffs.array.fill(-99); this.puffs.needsUpdate = true; this.fragments.clear(); }
 }

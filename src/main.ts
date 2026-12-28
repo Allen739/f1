@@ -186,7 +186,7 @@ function effects(c: Car, base: number, player: boolean) {
   if (impact > 0.65) {
     fx.sparks(c.hit.x, P.h + 0.22, -c.hit.y, wx, -wy, Math.min(24, 2 + Math.round(impact * 1.6)), time);
     if (impact > 8 && c.damage > 0.025) fx.fragments.burst(c,base/4,wx,wy,impact);
-    if (impact > 6) for (let i = 0; i < Math.min(10,Math.floor(impact*0.6)); i++) fx.smoke(c.hit.x, P.h + 0.15, -c.hit.y, wx, -wy, 0.9, time);
+    if (impact > 6) for (let i = 0; i < Math.min(5, Math.floor(impact * 0.3)); i++) fx.impactSmoke(c.hit.x, P.h + 0.15, -c.hit.y, wx, -wy, 0.9, time);
   }
   if (player && impact > 5 && !reducedMotion.matches) stage.ink.shake.value = clamp(impact / 75, 0, 0.24);
   if (player && impact > 1.2 && !reducedMotion.matches) rig.kick(clamp(impact / 10));
