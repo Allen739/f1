@@ -260,13 +260,13 @@ export function makeSurfaces(maps: Maps) {
       .or(part.equal(int(PART.BARGE)).and(has(7)));
     p.assign(select(gone, vec3(0, 0, 0), p));
     const h = vec4(p, 1), W = vec3(dot(row(0), h), dot(row(1), h), dot(row(2), h)), Nw = vec3(dot(row(0).xyz, n), dot(row(1).xyz, n), dot(row(2).xyz, n));
-    return { W, Nw, part, C };
+    return { W, Nw, part, C, P0 };
   };
   const carPosition = Fn(() => { const { W } = carVertex(); return W; });
   const car = new THREE.NodeMaterial(); car.name = 'car'; car.side = THREE.DoubleSide;
   {
-    const vNormal = T.varyingProperty('vec3', 'vCarN'), W = T.varyingProperty('vec3', 'vCarW'), vsh = T.varyingProperty('vec3', 'vCarSh');
-    const both = Fn(() => { const { W: w, Nw } = carVertex(); vNormal.assign(Nw); return w; });
+    const vNormal = T.varyingProperty('vec3', 'vCarN'), W = T.varyingProperty('vec3', 'vCarW'), vsh = T.varyingProperty('vec3', 'vCarSh'), vLocal = T.varyingProperty('vec3', 'vCarL');
+    const both = Fn(() => { const { W: w, Nw, P0 } = carVertex(); vLocal.assign(P0); vNormal.assign(Nw); return w; });
     const C = row(5), team = C.y, r0 = byte(tag.x), r1 = byte(tag.y), shift = (r: N) => select(r.greaterThanEqual(int(ROLE.CAR0)), r.add(team.mul(3).add(0.5).toInt()), r), a = shift(r0), b = shift(r1), part = tag.w.mul(255);
     const L = FLAT(look.pal.element(a)), L2 = FLAT(look.pal.element(b));
     const info = FLAT(vec4(part, tag.z, team, C.z.mod(2))), ghost = FLAT(floor(C.z.mul(0.5)).div(8)), role = FLAT(a.toFloat());
@@ -276,22 +276,35 @@ export function makeSurfaces(maps: Maps) {
       const dissolve = hash2(floor(screenCoordinate.xy.div(look.px.mul(2.4))));
       Discard(ghost.greaterThan(0.02).and(dissolve.lessThan(ghost.mul(0.98))));
       const view = cameraPosition.sub(W), dist = length(view).toVar(), V = view.div(dist), n = normalize(vNormal).toVar(); n.assign(n.mul(select(dot(n, V).lessThan(0), float(-1), float(1))));
-      const l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5).or(info.x.greaterThan(17.5)), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5), q = uv.toVarying();
+      const P = vLocal, l = L.toVar(), isNum = abs(info.x.sub(PART.NUMBER)).lessThan(0.5).or(info.x.greaterThan(17.5).and(info.x.lessThan(20.5))), isSp = abs(info.x.sub(PART.SPONSOR)).lessThan(0.5).or(abs(info.x.sub(PART.DECAL)).lessThan(0.5)), q = uv.toVarying();
       const glyph = select(isNum, float(8).add(info.z), T.array([4, 7, 6, 1, 2, 3, 0, 5].map((x) => float(x))).element(info.z.add(0.5).toInt()));
       const t0 = texture(maps.letters, vec2(select(isNum, q.x.mul(0.25).add(0.375), q.x), float(1).sub(glyph.add(1).sub(q.y).div(LETTER_ROWS)))).r;
       const tw = fwidth(t0).mul(0.6).add(0.02), mask = smoothstep(float(0.5).sub(tw), tw.add(0.5), t0);
       Discard(isNum.and(mask.lessThan(0.5)));
       l.assign(mix(l, L2, mask.mul(select(isSp, float(1), float(0)))));
-      const sh = sunlight(vsh), lc = lightAt(W, n, sh, float(1)), paint = step(31.5, role).toVar(), night = clamp(look.lamp, 0, 1);
+      // Close-up material detail: a 2x2 carbon twill and fine rubber grain fade out before they can alias at race distance.
+      const close = smoothstep(18, 4, dist), isCarbon = step(abs(role.sub(float(ROLE.CARBON))), 0.5), isTyre = step(abs(role.sub(float(ROLE.TYRE))), 0.5);
+      const weave = sin(P.x.mul(190).add(P.z.mul(130))).mul(sin(P.y.mul(190).sub(P.z.mul(105)))).mul(0.5).add(0.5);
+      const rubber = vnoise(vec2(P.z.mul(16).add(P.x.mul(8)), P.y.mul(15).sub(P.z.mul(5)))).sub(0.5);
+      l.assign(l.mul(mix(float(1), weave.mul(0.36).add(0.82), isCarbon.mul(close).mul(0.9))));
+      l.assign(l.mul(float(1).add(rubber.mul(0.22).mul(isTyre).mul(close))));
+      const sh = sunlight(vsh), lc = lightAt(W, n, sh, float(1)), paint = step(31.5, role).toVar(), glass = step(abs(role.sub(float(ROLE.GLASS))), 0.5), night = clamp(look.lamp, 0, 1);
       const nv = max(dot(n, V), 0), refl = n.mul(nv.mul(2)).sub(V);
       const env = mix(look.fog1, look.sky.element(int(4)), smoothstep(-0.05, 0.6, refl.y));
       let col = l.mul(lc).mul(1.12).toVar();
-      // Clear coat catches a cool sky reflection at grazing angles, paint takes a tight sun highlight.
-      col.addAssign(env.mul(nv.oneMinus().pow(4).mul(paint.mul(0.32).add(0.03)).add(0.01)));
+      // Clear coat catches a cool sky reflection at grazing angles, paint takes a tight sun highlight; glass mirrors and visor get a harder glint.
+      col.addAssign(env.mul(nv.oneMinus().pow(4).mul(paint.mul(0.32).add(glass.mul(0.22)).add(0.03)).add(0.01)));
       const H = normalize(look.sun.add(V));
-      col.addAssign(look.sunCol.mul(pow(max(dot(n, H), 0), 90)).mul(sh).mul(look.sunOn).mul(paint.mul(0.6).add(0.35)).mul(1.55));
+      col.addAssign(look.sunCol.mul(pow(max(dot(n, H), 0), 90)).mul(sh).mul(look.sunOn).mul(paint.mul(0.6).add(glass.mul(0.55)).add(0.35)).mul(1.55));
       const lm = dot(col, vec3(0.3, 0.6, 0.1));
       col.assign(max(vec3(0, 0, 0), mix(vec3(lm, lm, lm), col, 1.22)));
+      // Brake discs glow through the spokes under hard braking; exhaust tips pick up heat tinting from straw to blue.
+      const hot = smoothstep(0.3, 0.86, info.w), wyz = min(length(P.yz.sub(vec2(0.36, -1.9))), length(P.yz.sub(vec2(0.365, 1.6))));
+      const disc = float(1).sub(smoothstep(0.145, 0.195, wyz)).mul(step(abs(role.sub(float(ROLE.LIGHTMETAL))), 0.5));
+      col.assign(mix(col, col.add(vec3(1.75, 0.4, 0.055)), disc.mul(hot).mul(0.85)));
+      const pipe = smoothstep(1.84, 2.24, P.z).mul(float(1).sub(smoothstep(0.47, 0.54, P.y))).mul(smoothstep(0.25, 0.3, P.y)).mul(float(1).sub(smoothstep(0.1, 0.16, abs(P.x)))).mul(step(abs(role.sub(float(ROLE.METAL))), 0.5));
+      const heatCol = mix(vec3(1.35, 0.9, 0.46), vec3(0.62, 0.7, 1.45), smoothstep(2.02, 2.3, P.z));
+      col.assign(mix(col, col.mul(heatCol).mul(1.35), pipe.mul(0.72)));
       // Scuffed, dusty paint where the bodywork has taken a beating.
       col.assign(mix(col, col.mul(vec3(0.62, 0.58, 0.55)).add(vec3(0.03, 0.026, 0.022)), worn.mul(0.4)));
       col.assign(atmosphere(col, W, dist));
