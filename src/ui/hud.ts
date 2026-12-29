@@ -104,5 +104,6 @@ export class Hud {
     this.expire();
   }
   clearToasts() { for (const t of this.toasts) t.el.remove(); this.toasts.length = 0; }
+  destroy() { this.clearToasts(); this.root.remove(); }
   setPaused(paused: boolean) { this.root.classList.toggle('paused', paused); }
 }

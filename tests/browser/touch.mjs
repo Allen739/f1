@@ -55,6 +55,24 @@ for (const [name, width, height] of layouts) {
   ok(`${name}: no errors or warnings`, !clean.length, clean.slice(0, 3));
   await browser.close();
 }
+// The circuit selector is big enough to tap and switches venues on a phone-sized screen
+{
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: FLAGS[kind] });
+  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+  const page = await ctx.newPage(), problems = [];
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text().slice(0, 500)); });
+  page.on('pageerror', (e) => problems.push('PAGE ' + String(e).slice(0, 500)));
+  await page.goto(URL_BASE + '?fixed&gl&touch'); await page.waitForFunction(() => window.saltline?.state.loadMs > 0 && document.title === 'Aftergrid', null, { timeout: 60000 });
+  await page.waitForTimeout(250);
+  const before = await page.evaluate(() => { const b = document.querySelector('[data-a="venue"]').getBoundingClientRect(); return { venue: window.saltline.session.circuit.venue.id, w: b.width, h: b.height, bottom: b.bottom, vh: innerHeight }; });
+  await page.tap('[data-a="venue"]');
+  await page.waitForFunction(() => window.saltline?.session.circuit.venue.id === 'estadio-sol' && document.querySelector('.menu.title h1')?.textContent === 'AFTERGRID', null, { timeout: 60000 });
+  const after = await page.evaluate(() => ({ venue: window.saltline.session.circuit.venue.id, stored: JSON.parse(localStorage.getItem('aftergrid') ?? 'null')?.venue, btn: document.querySelector('[data-a="venue"]')?.textContent.replace(/\s+/g, ' ').trim(), panel: (() => { const r = document.querySelector('.panel')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, bottom: r.bottom, right: r.right }; })() }));
+  ok('tapping the circuit button switches venue and fits the screen', before.venue === 'port-maren' && before.h >= 34 && before.bottom <= before.vh + 0.5 && after.venue === 'estadio-sol' && after.stored === 'estadio-sol' && after.btn.includes('Estadio Sol') && after.panel.x >= 0 && after.panel.y >= 0 && after.panel.bottom <= 390.5 && after.panel.right <= 844.5, { before, after });
+  const clean = [...new Set(problems.filter((x) => !/No available|WebGL2 backend/.test(x)))];
+  ok('venue switch on touch has no errors or warnings', !clean.length, clean.slice(0, 3));
+  await browser.close();
+}
 // A touch on a normal page turns touch mode on without the query flag
 {
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: FLAGS[kind] });

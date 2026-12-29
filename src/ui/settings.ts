@@ -1,5 +1,6 @@
 import type { Aids } from '../physics/car.ts';
 import type { View } from '../render/cameras.ts';
+import { DEFAULT_VENUE_ID, isVenueId } from '../track/venues.ts';
 
 /** Gamepad buttons the player may want to change. Menu buttons and pedals stay fixed so there is always a way back. */
 export type PadBindings = { lookBack: number; camera: number; recover: number; aids: number; restart: number };
@@ -8,7 +9,7 @@ export type Settings = {
   /** Steering response multiplier, 0.5 gentle to 1.8 sharp. 1 is the tuned default. */
   sensitivity: number; /** Left stick dead zone, 0.02 to 0.20. */
   deadzone: number; /** Base vertical field of view in degrees, 50 to 74. */
-  fov: number; sound: boolean; pad: PadBindings;
+  fov: number; sound: boolean; pad: PadBindings; venue: string;
 };
 export const SETTINGS_KEY = 'aftergrid';
 /** Older builds saved under the working title; read it once, then save under the new key. */
@@ -22,7 +23,7 @@ export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
 
 export const defaultSettings = (): Settings => ({
   light: 'Cycle', difficulty: 'Pro', quality: 'high', view: 'chase', aids: { steering: true, traction: true, abs: true, autoGears: true }, spar: true, meter: false,
-  sensitivity: 1, deadzone: 0.07, fov: 60, sound: true, pad: { ...DEFAULT_PAD },
+  sensitivity: 1, deadzone: 0.07, fov: 60, sound: true, pad: { ...DEFAULT_PAD }, venue: DEFAULT_VENUE_ID,
 });
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
 const num = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
@@ -37,6 +38,7 @@ export function normaliseSettings(raw: unknown): Settings {
   if (r.difficulty === 'Club' || r.difficulty === 'Elite') out.difficulty = r.difficulty;
   if (typeof r.quality === 'string' && QUALITIES.includes(r.quality)) out.quality = r.quality;
   if (typeof r.view === 'string' && VIEWS.includes(r.view as View)) out.view = r.view as View;
+  if (isVenueId(r.venue)) out.venue = r.venue;
   if (typeof r.aids === 'boolean') { const on = r.aids; out.aids = { steering: on, traction: on, abs: on, autoGears: on }; }
   else if (r.aids && typeof r.aids === 'object' && !Array.isArray(r.aids)) {
     const a = r.aids as Record<string, unknown>;
@@ -53,8 +55,8 @@ export function loadSettings(query?: URLSearchParams): Settings {
   let raw: unknown = null; try { const store = globalThis.localStorage, text = store?.getItem(SETTINGS_KEY) ?? store?.getItem(LEGACY_SETTINGS_KEY); if (text) raw = JSON.parse(text); } catch { raw = null; }
   const s = normaliseSettings(raw);
   if (query) {
-    const q = query.get('quality')?.toLowerCase(), v = query.get('view')?.toLowerCase();
-    if (q && QUALITIES.includes(q)) s.quality = q; if (v && VIEWS.includes(v as View)) s.view = v as View;
+    const q = query.get('quality')?.toLowerCase(), v = query.get('view')?.toLowerCase(), venue = query.get('venue')?.toLowerCase();
+    if (q && QUALITIES.includes(q)) s.quality = q; if (v && VIEWS.includes(v as View)) s.view = v as View; if (isVenueId(venue)) s.venue = venue;
   }
   return s;
 }

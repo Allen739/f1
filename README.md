@@ -1,6 +1,6 @@
 # Aftergrid
 
-A street race around an invented White City harbour. Three laps, eight cars, golden hour to night. Three.js, TypeScript, Vite. No downloaded models, fonts, textures or sounds.
+A street and circuit racer across three invented venues: the Port Maren harbour streets, Estadio Sol stadium park and Pinar Airfield. Three laps, eight cars, golden hour to night. Three.js, TypeScript, Vite. No downloaded models, fonts, textures or sounds.
 
 All five stops are in and playable: driving feel, track, environment, rivals, and sound and polish. See [docs/PLAN.md](docs/PLAN.md).
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5180 and select **Grand Prix** for three laps against seven rivals. You start sixth. **Free practice** (Enter) keeps the sparring car as a non-contact ghost. Lap records, championship points and credits are saved locally.
+Open http://localhost:5180 and select **Grand Prix** for three laps against seven rivals. You start sixth. **Free practice** (Enter) keeps the sparring car as a non-contact ghost. Choose a circuit from the title panel with **Circuit** or **V**; each venue has its own scenery, track map and lap record. Lap records, championship points and credits are saved locally.
 
 - **Rivals** cycles through Club, Pro (default) and Elite before the race. The field uses the same car physics at every level. Difficulty changes target speeds. Grand Prix rivals do not receive speed boosts based on player position. A spun rival can recover after getting stuck, subject to the same clear-lane check and time penalty as the player.
 - **Lighting** cycles through the changing evening sky, sunset, night and day. You can also change it while paused.
@@ -28,7 +28,7 @@ Open http://localhost:5180 and select **Grand Prix** for three laps against seve
 | H | Driving helps on or off | T | Sparring car on or off |
 | G | Quality | F | Frame-rate meter |
 | Esc or P | Pause | Backspace | Hold to restart |
-| Enter | Start, or press the focused control | | |
+| V | Change circuit on the title | Enter | Start, or press the focused control |
 
 In menus, arrow keys or Tab move through controls, Enter or Space presses, and Escape goes back. Title and pause panels list the controls too.
 
@@ -36,11 +36,11 @@ In menus, arrow keys or Tab move through controls, Enter or Space presses, and E
 
 **Touch:** the first touch turns on the on-screen controls (or add `?touch` to the address). Steering pads, brake and gas pedals, and CAM / TOW / pause buttons appear while driving; the pads are hidden in menus.
 
-Add `?gl` to force WebGL 2, `?fixed` to stop the picture getting softer when frames run late, or `?touch` to force touch controls.
+Add `?gl` to force WebGL 2, `?venue=estadio-sol` or `?venue=pinar-airfield` to open a circuit directly, `?fixed` to stop the picture getting softer when frames run late, or `?touch` to force touch controls.
 
 ### Options and saved data
 
-The title and pause panels cover quality, sound, driving helps (steering, traction, ABS and auto gears separately), steering response, stick dead zone, field of view and gamepad bindings. Settings are remembered in local storage under `aftergrid`; older shapes and the earlier working-title keys migrate and corrupt data falls back to defaults. The all-time best lap and ghost trace live under `aftergrid.best`, and championship points, wins and credits under `aftergrid.career`.
+The title and pause panels cover quality, sound, driving helps (steering, traction, ABS and auto gears separately), steering response, stick dead zone, field of view and gamepad bindings. Settings, including the selected circuit, are remembered in local storage under `aftergrid`; older shapes and the earlier working-title keys migrate and corrupt data falls back to defaults. Each circuit's all-time best lap and ghost trace live under `aftergrid.best.<venue>`; older single-record keys migrate to Port Maren. Championship points, wins and credits live under `aftergrid.career`.
 
 ### Sound
 
@@ -67,6 +67,7 @@ Engine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues
 | `npm run flow` | A whole session with real key presses, fake gamepad, pause, recover, cameras and audio cues |
 | `npm run menu` | Dialogs, keyboard focus and Tab, sliders, saved panel sections, results table |
 | `npm run touch` | Touch layouts and driving controls at phone landscape, phone portrait and tablet sizes |
+| `npm run venues` | Live circuit switching, per-venue menus, maps, records and reload persistence |
 | `node tests/laps.ts` | Ideal and driven lap times |
 | `node tests/tvcam.ts` | TV cameras never lose the car (no browser needed) |
 | `node tests/person.ts` | A delayed keyboard driver finishes three laps cleanly |
@@ -77,4 +78,4 @@ Engine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues
 
 ## Assets and licences
 
-Everything is made in code: cars, city, lettering, sky, sea, effects and sound. No fonts, textures, models or audio files are downloaded or bundled. The interface uses the browser's installed condensed sans fonts, with the system monospace for the frame meter. Build tools: Three.js and Vite (MIT), TypeScript and Playwright (Apache 2.0).
+Everything is made in code: cars, venue scenery, lettering, sky, sea, effects and sound. No fonts, textures, models or audio files are downloaded or bundled. The interface uses the browser's installed condensed sans fonts, with the system monospace for the frame meter. Build tools: Three.js and Vite (MIT), TypeScript and Playwright (Apache 2.0).

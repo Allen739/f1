@@ -22,6 +22,8 @@ export class Fragments {
   private readonly rotation = new THREE.Euler();
   private next = 0;
   private live = 0;
+  private readonly mesh: THREE.Mesh;
+  private readonly material: THREE.NodeMaterial;
 
   constructor(stage: Stage) {
     const {attribute,vec4,varying,cameraProjectionMatrix,cameraViewMatrix,log2,max} = T;
@@ -34,7 +36,13 @@ export class Fragments {
     this.geometry.setAttribute('fragmentPoint',this.vertices);
     this.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(CAPACITY*9),3));
     this.geometry.setDrawRange(0,0);
-    stage.add(new THREE.Mesh(this.geometry,m),4);
+    this.mesh = new THREE.Mesh(this.geometry, m); this.material = m;
+    stage.add(this.mesh, 4);
+  }
+  /** Remove the shard mesh and release its buffers when the venue is rebuilt. */
+  dispose() {
+    this.mesh.removeFromParent();
+    this.geometry.dispose(); this.material.dispose();
   }
   /** Shards from a scrape. `big` scatters larger painted panels when a whole part tears off. */
   burst(car: Car, team: number, vx: number, vy: number, severity: number, big = false) {

@@ -9,6 +9,16 @@ const ev = (f) => page.evaluate(f), key = (k) => page.keyboard.press(k), wait = 
 let a = await ev(() => { const m = document.querySelector('.menu'), h = document.querySelector('.hud'), c = document.querySelector('canvas'); return { role: m.getAttribute('role'), modal: m.getAttribute('aria-modal'), label: document.getElementById(m.getAttribute('aria-labelledby'))?.textContent, focus: document.activeElement?.dataset?.a, hud: h.getAttribute('aria-hidden'), canvas: c.getAttribute('aria-hidden'), desc: document.getElementById(c.getAttribute('aria-describedby'))?.textContent?.length > 40 }; });
 ok('title is a labelled modal dialog with focus on the primary action', a.role === 'dialog' && a.modal === 'true' && a.label === 'AFTERGRID' && a.focus === 'start', a);
 ok('race view and HUD are hidden from assistive tech while the dialog is open', a.hud === 'true' && a.canvas === 'true' && a.desc, a);
+a = await ev(() => { const b = document.querySelector('[data-a="venue"]'); return { text: b?.textContent.replace(/\s+/g, ' ').trim(), label: b?.getAttribute('aria-label') }; });
+ok('title offers a labelled circuit selector', !!a.text && a.text.includes('Port Maren') && /Circuit: Port Maren/.test(a.label ?? ''), a);
+await page.focus('button[data-a="start"]'); await key('v');
+await page.waitForFunction(() => window.saltline?.session.circuit.venue.id === 'estadio-sol' && document.querySelector('.menu.title h1')?.textContent === 'AFTERGRID', null, { timeout: 60000 });
+a = await ev(() => ({ series: document.querySelector('.menu .series')?.textContent.replace(/\s+/g, ' ').trim(), btn: document.querySelector('[data-a="venue"]')?.textContent.replace(/\s+/g, ' ').trim(), route: document.querySelector('.course .route')?.getAttribute('aria-label'), stored: JSON.parse(localStorage.getItem('aftergrid')).venue }));
+ok('V switches circuit from the title and updates labels, map and saved settings', /ESTADIO SOL/.test(a.series ?? '') && a.btn.includes('Estadio Sol') && a.route === 'Estadio Sol circuit and three timing sectors' && a.stored === 'estadio-sol', a);
+await page.click('[data-a="venue"]');
+await page.waitForFunction(() => window.saltline?.session.circuit.venue.id === 'pinar-airfield' && document.querySelector('.menu.title h1')?.textContent === 'AFTERGRID', null, { timeout: 60000 });
+await page.click('[data-a="venue"]');
+await page.waitForFunction(() => window.saltline?.session.circuit.venue.id === 'port-maren' && document.querySelector('.menu.title h1')?.textContent === 'AFTERGRID', null, { timeout: 60000 }); await wait(150);
 for (const [action, values] of [['difficulty', ['Elite', 'Club', 'Pro']], ['light', ['Sunset', 'Night', 'Day', 'Cycle']]]) {
   for (const value of values) {
     await page.click(`button[data-a="${action}"]`);

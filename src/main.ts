@@ -3,7 +3,7 @@ import { Sound } from './audio/sound.ts';
 import { FixedClock } from './core/loop.ts';
 import { clamp, lerp, lerpAngle, smooth } from './core/maths.ts';
 import { PART_KEYS, STEP, type Car, type Pose } from './physics/car.ts';
-import { parseBest, serialiseBest, type SavedBest } from './race/best.ts';
+import { loadBest, saveBest, type SavedBest } from './race/best.ts';
 import { awardRace, CAREER_KEY, LEGACY_CAREER_KEY, defaultCareer, parseCareer, serialiseCareer, standings, type Career, type Reward } from './race/career.ts';
 import { MOODS, blendMood } from './render/palette.ts';
 import { Session, formatTime, type Result } from './race/session.ts';
@@ -12,28 +12,31 @@ import { Effects } from './render/effects.ts';
 import { QUALITY, Stage, type CarView } from './render/stage.ts';
 import { look, setMood } from './render/surfaces.ts';
 import { Circuit } from './track/circuit.ts';
+import { isVenueId, VENUES } from './track/venues.ts';
 import { Ground } from './track/surface.ts';
 import { coursePlate } from './ui/course.ts';
 import { Hud } from './ui/hud.ts';
 import { Input, type Action } from './ui/input.ts';
 import { Menu, type MenuState } from './ui/menu.ts';
-import { loadSettings, saveSettings, LEGACY_SETTINGS_KEY, SETTINGS_KEY, type PadBindings, type Settings } from './ui/settings.ts';
+import { loadSettings, saveSettings, type PadBindings, type Settings } from './ui/settings.ts';
 import { Touch } from './ui/touch.ts';
-import { attachProbe } from './probe.ts';
+import { attachProbe, refreshProbe, type ProbeParts } from './probe.ts';
 
-const BEST_KEY = 'aftergrid.best', LEGACY_BEST_KEY = 'saltline.best';
 const query = new URLSearchParams(location.search), canvas = document.querySelector('canvas')!, ui = document.querySelector<HTMLElement>('#ui')!;
 const settings: Settings = loadSettings(query);
-const circuit = new Circuit(2), route = coursePlate(circuit);
-let record: SavedBest | null = null; try { record = parseBest(localStorage.getItem(BEST_KEY) ?? localStorage.getItem(LEGACY_BEST_KEY), circuit.length); } catch { record = null; }
+const readBest = (c: Circuit): SavedBest | null => { try { return loadBest(localStorage, c.venue.id, c.length); } catch { return null; } };
+const bindRecord = (s: Session) => { const id = s.circuit.venue.id; s.onRecord = (lap, trace) => { try { saveBest(localStorage, id, lap, trace); } catch { /* private window: the record lasts for this visit */ } }; };
+let circuit = new Circuit(2, settings.venue), route = coursePlate(circuit);
+let record: SavedBest | null = readBest(circuit);
 let career: Career = defaultCareer(); try { career = parseCareer(localStorage.getItem(CAREER_KEY) ?? localStorage.getItem(LEGACY_CAREER_KEY)); } catch { career = defaultCareer(); }
 let reward: Reward | null = null;
-const session = new Session(circuit, record), rig = new CameraRig(circuit), clock = new FixedClock(STEP), stage = new Stage(canvas, query.has('gl'));
-const menu = new Menu(ui, (a) => act(a as Action), (key, value) => set(key, value)), input = new Input((a) => act(a), settings), sound = new Sound();
+let session = new Session(circuit, record), rig = new CameraRig(circuit), clock = new FixedClock(STEP);
+const stage = new Stage(canvas, query.has('gl'));
+const menu = new Menu(ui, (a) => act(a as Action), (key, value) => set(key, value), circuit.venue), input = new Input((a) => act(a), settings), sound = new Sound();
 const touch = new Touch((a) => act(a as Action), query.has('touch'), () => { const hint = ui.querySelector('.panel .pad'); if (hint) hint.textContent = 'Use the on-screen controls to drive.'; });
 input.touch = touch.state; ui.append(touch.root);
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, () => sound.unlock(), { passive: true });
-let hud: Hud, fx: Effects, running = false, ready = false, time = 0, capturing: keyof PadBindings | null = null, lastLights = 0;
+let hud: Hud, fx: Effects, running = false, ready = false, switching = false, time = 0, capturing: keyof PadBindings | null = null, lastLights = 0;
 
 function applySettings() {
   session.aids = { ...settings.aids };
@@ -41,7 +44,7 @@ function applySettings() {
   sound.setMuted(!settings.sound);
   saveSettings(settings);
 }
-session.onRecord = (lap, trace) => { try { localStorage.setItem(BEST_KEY, serialiseBest(lap, trace)); } catch { /* private window: the record lasts for this visit */ } };
+bindRecord(session);
 applySettings();
 
 function menuState(results?: Result[]): MenuState {
@@ -49,6 +52,7 @@ function menuState(results?: Result[]): MenuState {
     route, position: session.position, lap: Math.min(session.raceLaps,session.lap+1),
     front: session.player.frontDamage, rear: session.player.rearDamage, faults: session.player.faults,
     distance: (circuit.length / 1000).toFixed(3), race: session.raceOn, backend: stage.backend,
+    venueName: circuit.venue.name, venueSeries: circuit.venue.series, venueTagline: circuit.venue.tagline, raceLaps: session.raceLaps,
     best: session.allTime ? formatTime(session.allTime.time) : '',
     settings, capturing, results, touch: touch.enabled,
     career, standings: standings(career), reward: reward ?? undefined,
@@ -67,7 +71,10 @@ function openMenu(mode: 'title' | 'pause' | 'results') {
   hud.root.setAttribute('aria-hidden', 'true'); canvas.setAttribute('aria-hidden', 'true');
 }
 
-function clearRun() { for (const m of mark) m.on = false; debt.fill(0); steamDebt.fill(0); oilDebt.fill(0); fx.clear(); hud.clearToasts(); rig.cut(); input.clear(); }
+function resetTrails() { for (const m of mark) m.on = false; debt.fill(0); steamDebt.fill(0); oilDebt.fill(0); }
+function clearRun() { resetTrails(); fx.clear(); hud.clearToasts(); rig.cut(); input.clear(); }
+
+const probeParts = (): ProbeParts => ({ session, stage, rig, dyn, frame, act, settings, audio: sound, isRunning: () => running, input: () => input.controls });
 
 function act(a: Action) {
   if (!ready) return;
@@ -96,6 +103,13 @@ function act(a: Action) {
     settings.difficulty = settings.difficulty === 'Club' ? 'Pro' : settings.difficulty === 'Pro' ? 'Elite' : 'Club';
     saveSettings(settings); renderMenu(); return;
   }
+  if (a === 'venue') {
+    if (menu.open && menu.showing === 'title' && !capturing && !switching) {
+      const at = VENUES.findIndex((v) => v.id === circuit.venue.id);
+      void switchVenue(VENUES[(at + 1) % VENUES.length].id);
+    }
+    return;
+  }
   if (a === 'race') { reward = null; session.difficulty = settings.difficulty; session.startRace(); clearRun(); resume(); return; }
   if (a === 'title') { running = false; reward = null; session.practice(settings.spar); clearRun(); hud.setPaused(true); sound.setPaused(true); hud.root.classList.remove('on'); openMenu('title'); return; }
   if (!ready) return;
@@ -121,6 +135,36 @@ function restart() {
 function pause() {
   if (!running) return;
   running = false; input.clear(); sound.setPaused(true); hud.setPaused(true); openMenu('pause');
+}
+/** Rebuild the stage, session, timing map and effects for another circuit without reloading the page. */
+async function switchVenue(id: string) {
+  if (switching || !ready || !isVenueId(id) || id === circuit.venue.id) return;
+  switching = true; ready = false; running = false;
+  input.clear(); sound.setPaused(true); hud.setPaused(true); hud.root.classList.remove('on'); hud.root.setAttribute('aria-hidden', 'true');
+  const t0 = performance.now();
+  try {
+    settings.venue = id; saveSettings(settings);
+    const nextCircuit = new Circuit(2, id), nextRoute = coursePlate(nextCircuit), nextRecord = readBest(nextCircuit);
+    const nextSession = new Session(nextCircuit, nextRecord), nextRig = new CameraRig(nextCircuit);
+    bindRecord(nextSession);
+    fx.dispose(); hud.destroy(); resetTrails();
+    circuit = nextCircuit; route = nextRoute; record = nextRecord; session = nextSession; rig = nextRig; clock = new FixedClock(STEP);
+    lastLights = 0; time = 0; showcaseTime = 0; dyn.scale = 1; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = 0; dyn.worst = 0; moodStep = -1;
+    const progress = (l: string, s: number) => menu.progress(l, s);
+    menu.setVenue(nextCircuit.venue); menu.progress('Preparing the paddock', 0.02);
+    await stage.load(nextCircuit, QUALITY[settings.quality], progress);
+    fx = new Effects(stage); hud = new Hud(nextCircuit, ui); ui.append(menu.root);
+    stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, 1);
+    rig.view = settings.view; rig.baseFov = settings.fov;
+    session.practice(settings.spar); applySettings();
+    rig.update(stage.camera, session.player, session.player.pose, 0, 0, false);
+    stage.setCars([view(session.player.pose, 0, 0)]);
+    await stage.warm(progress);
+    refreshProbe(probeParts()); probeState.loadMs = performance.now() - t0; last = performance.now();
+    ready = true; switching = false; openMenu('title');
+  } catch (e) {
+    switching = false; ready = false; console.error(e); menu.fail(e instanceof Error ? e.message : String(e));
+  }
 }
 function resume() {
   menu.hide(); running = true; last = performance.now(); sound.setPaused(false); hud.root.classList.add('on'); hud.setPaused(false);
@@ -246,6 +290,7 @@ let showcaseTime = 0, showcaseAngle = 0.89;
 let last = performance.now(); const focus = new THREE.Vector3(), ahead = new THREE.Vector3();
 /** One drawn frame covering `dt` seconds. */
 function frame(dt: number, draw = true) {
+  if (!ready) return;
   input.poll(); touch.setActive(running);
   stage.ink.shake.value *= Math.exp(-dt * 18);
   let wall = 0, bump = 0;
@@ -329,13 +374,13 @@ function frame(dt: number, draw = true) {
     input.rumble(wall * 0.2 + h.kerb * smooth(5, 30, v) * 0.35 + bump * 0.12, clamp((Math.max(...session.player.rho) - 0.95) * 0.7) * smooth(5, 15, v), time);
   }
 }
-const probeState = attachProbe({ session, stage, rig, dyn, frame, act, settings, audio: sound, isRunning: () => running, input: () => input.controls });
+const probeState = attachProbe(probeParts());
 
 try {
   const progress = (l: string, s: number) => menu.progress(l, s), t0 = performance.now(); await new Promise((r) => setTimeout(r, 30));
   await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); hud = new Hud(circuit, ui); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, 1); rig.view = settings.view; rig.baseFov = settings.fov;
   session.practice(settings.spar); applySettings();
-  rig.update(stage.camera, session.player, session.player.pose, 0, 0, false); stage.setCars([view(session.player.pose, 0, 0)]); await stage.warm(progress); ui.append(menu.root); ready = true; probeState.loadMs = performance.now() - t0; openMenu('title');
+  rig.update(stage.camera, session.player, session.player.pose, 0, 0, false); stage.setCars([view(session.player.pose, 0, 0)]); await stage.warm(progress); ui.append(menu.root); ready = true; probeState.loadMs = performance.now() - t0; refreshProbe(probeParts()); openMenu('title');
   addEventListener('resize', () => stage.resize(innerWidth, innerHeight, dyn.scale)); document.addEventListener('visibilitychange', () => { if (document.hidden && running) act('pause'); });
   const loop = (now: number) => { const ms = now - last; last = now; if (!probeState.manual) { frame(clamp(ms / 1000, 0, 0.1)); if (running) adapt(ms); probeState.tick(ms); } requestAnimationFrame(loop); }; requestAnimationFrame(loop); document.title = 'Aftergrid';
 } catch (e) { console.error(e); menu.fail(e instanceof Error ? e.message : String(e)); }

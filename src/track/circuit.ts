@@ -1,26 +1,16 @@
-// The Port Maren circuit. Map axes: x = east, y = north, h = height above the sea, in metres.
+// Track geometry generated from a venue's corner list. Map axes: x = east, y = north, h = height above the sea, in metres.
 // Pure data and maths: no Three.js here.
-export type Corner = { x: number; y: number; h: number; r: number; name?: string };
+import { DEFAULT_VENUE_ID, PORT_MAREN, venueById, type Corner, type Venue } from './venues.ts';
+export type { Corner, Venue } from './venues.ts';
 
 /** Each entry is a street corner: two straights meeting at (x, y), rounded to radius r. */
-export const CORNERS: Corner[] = [
-  { x: -190, y: 0, h: 3, r: 19, name: 'Crane Chicane' }, { x: -222, y: 40, h: 3, r: 19 },
-  { x: -420, y: 40, h: 3, r: 260, name: 'Headland Tunnel' }, { x: -640, y: -18, h: 5, r: 260 },
-  { x: -770, y: -47, h: 6.5, r: 15, name: 'Lighthouse Hairpin' }, { x: -777, y: -14.5, h: 8, r: 15 },
-  { x: -644, y: 14, h: 14, r: 20, name: 'Rope Street' }, { x: -640, y: 92, h: 20, r: 17 },
-  { x: -486, y: 104, h: 29, r: 18 }, { x: -470, y: 186, h: 35, r: 19 },
-  { x: -330, y: 196, h: 42, r: 40 }, { x: -262, y: 250, h: 45, r: 34, name: 'Bell Square' },
-  { x: -96, y: 252, h: 46, r: 18 }, { x: -84, y: 176, h: 43, r: 18 },
-  { x: 60, y: 172, h: 37, r: 95, name: 'The Terraces' }, { x: 190, y: 226, h: 29, r: 80 }, { x: 330, y: 168, h: 20, r: 80 },
-  { x: 540, y: 196, h: 8, r: 18, name: 'Fishmarket' }, { x: 548, y: 104, h: 4, r: 18 },
-  { x: 634, y: 92, h: 3, r: 18, name: 'Basin' }, { x: 640, y: 0, h: 3, r: 20, name: 'Harbour Gate' },
-];
-
+export const CORNERS: Corner[] = PORT_MAREN.corners;
 /** Half the width of the racing surface, and the distance from the centre line to the walls. */
-export const HALF_WIDTH = 7, WALL = 9.3;
-export const START_X = 150;
+export const HALF_WIDTH = PORT_MAREN.half, WALL = PORT_MAREN.wall;
+export const START_X = PORT_MAREN.start.x;
 
 export class Circuit {
+  readonly venue: Venue;
   readonly n: number; readonly step: number; readonly length: number;
   readonly x: Float64Array; readonly y: Float64Array; readonly h: Float64Array;
   /** Unit tangent, signed curvature (left positive) and slope (rise per metre). */
@@ -28,19 +18,21 @@ export class Circuit {
   /** Where kerbs are: +1 left edge, -1 right edge, as strengths from 0 to 1. */
   readonly kerbL: Float32Array; readonly kerbR: Float32Array;
   readonly tunnel: Uint8Array;
-  readonly half: number = HALF_WIDTH; readonly wall: number = WALL;
+  readonly half: number; readonly wall: number;
   readonly names: { s: number; name: string }[] = [];
 
-  constructor(step = 2) {
-    const N = CORNERS.length, rx: number[] = [], ry: number[] = [], rh: number[] = [];
+  constructor(step = 2, venue: Venue | string = DEFAULT_VENUE_ID) {
+    const V = typeof venue === 'string' ? venueById(venue) : venue;
+    this.venue = V; this.half = V.half; this.wall = V.wall;
+    const corners = V.corners, N = corners.length, rx: number[] = [], ry: number[] = [], rh: number[] = [];
     const add = (x: number, y: number, h: number) => { rx.push(x); ry.push(y); rh.push(h); };
-    const cut = CORNERS.map((c, i) => {
-      const a = CORNERS[(i - 1 + N) % N], b = CORNERS[(i + 1) % N], l1 = Math.hypot(c.x - a.x, c.y - a.y), l2 = Math.hypot(b.x - c.x, b.y - c.y);
+    const cut = corners.map((c, i) => {
+      const a = corners[(i - 1 + N) % N], b = corners[(i + 1) % N], l1 = Math.hypot(c.x - a.x, c.y - a.y), l2 = Math.hypot(b.x - c.x, b.y - c.y);
       const ux = (c.x - a.x) / l1, uy = (c.y - a.y) / l1, wx = (b.x - c.x) / l2, wy = (b.y - c.y) / l2, turn = Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy);
       return { ux, uy, wx, wy, turn, d: Math.abs(Math.tan(turn / 2)) * c.r, l2 };
     });
     for (let i = 0; i < N; i++) {
-      const c = CORNERS[i], k = cut[i], b = CORNERS[(i + 1) % N], kb = cut[(i + 1) % N], side = Math.sign(k.turn);
+      const c = corners[i], k = cut[i], b = corners[(i + 1) % N], kb = cut[(i + 1) % N], side = Math.sign(k.turn);
       if (k.d + kb.d > k.l2) throw new Error(`Corners ${i} and ${(i + 1) % N} overlap`);
       const sx = c.x - k.ux * k.d, sy = c.y - k.uy * k.d, cx = sx - k.uy * side * c.r, cy = sy + k.ux * side * c.r, steps = Math.max(2, Math.ceil(Math.abs(k.turn) * c.r));
       for (let j = 0; j <= steps; j++) { const a = (k.turn * j) / steps, dx = sx - cx, dy = sy - cy; add(cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a), c.h); }
@@ -72,19 +64,21 @@ export class Circuit {
       for (let j = 6; j <= 16; j++) outside[(i + j) % n] = Math.max(outside[(i + j) % n], 0.99);
     }
     for (const a of [this.kerbL, this.kerbR]) for (let p = 0; p < 2; p++) { const c = a.slice(); for (let i = 0; i < n; i++) a[i] = Math.min(1, (c[(i - 1 + n) % n] + 2 * c[i] + c[(i + 1) % n]) / 4); }
-    this.tunnel = new Uint8Array(n); for (let i = 0; i < n; i++) this.tunnel[i] = this.h[i] < 7 && this.x[i] < -264 && this.x[i] > -650 && this.y[i] < 60 ? 1 : 0;
-    // distance 0 is the start line
-    let at = 0; for (let i = 0; i < n; i++) if (this.y[i] < 2 && this.h[i] < 4 && Math.abs(this.x[i] - START_X) < Math.abs(this.x[at] - START_X)) at = i;
+    const tun = V.tunnel;
+    this.tunnel = new Uint8Array(n);
+    if (tun) for (let i = 0; i < n; i++) this.tunnel[i] = this.h[i] < tun.hMax && this.x[i] > tun.x0 && this.x[i] < tun.x1 && this.y[i] > tun.y0 && this.y[i] < tun.y1 ? 1 : 0;
+    // distance 0 is the start line, the sample closest to the venue's start point
+    let at = 0, best = 1e18; for (let i = 0; i < n; i++) { const d = (this.x[i] - V.start.x) ** 2 + (this.y[i] - V.start.y) ** 2; if (d < best) { best = d; at = i; } }
     const roll = (a: Float64Array | Float32Array | Uint8Array) => { const c = a.slice(); for (let i = 0; i < n; i++) a[i] = c[(i + at) % n]; };
     [this.x, this.y, this.h, this.tx, this.ty, this.k, this.slope, this.kerbL, this.kerbR, this.tunnel].forEach(roll);
-    for (const c of CORNERS) if (c.name) { let b = 0, bd = 1e9; for (let i = 0; i < n; i++) { const d = Math.hypot(this.x[i] - c.x, this.y[i] - c.y) + Math.abs(this.h[i] - c.h); if (d < bd) { bd = d; b = i; } } this.names.push({ s: b * this.step, name: c.name }); }
+    for (const c of corners) if (c.name) { let b = 0, bd = 1e9; for (let i = 0; i < n; i++) { const d = Math.hypot(this.x[i] - c.x, this.y[i] - c.y) + Math.abs(this.h[i] - c.h); if (d < bd) { bd = d; b = i; } } this.names.push({ s: (b * this.step) % this.length, name: c.name }); }
     this.names.sort((a, b) => a.s - b.s);
   }
 
   /** An endless flat pad, for measuring the car on its own. */
   static pad() {
     const n = 6000, c = Object.create(Circuit.prototype) as { -readonly [K in keyof Circuit]: Circuit[K] }, z = () => new Float64Array(n);
-    c.n = n; c.step = 2; c.length = 2 * n; c.x = z().map((_, i) => i * 2); c.y = z(); c.h = z(); c.tx = z().fill(1); c.ty = z(); c.k = z(); c.slope = z();
+    c.venue = PORT_MAREN; c.n = n; c.step = 2; c.length = 2 * n; c.x = z().map((_, i) => i * 2); c.y = z(); c.h = z(); c.tx = z().fill(1); c.ty = z(); c.k = z(); c.slope = z();
     c.kerbL = new Float32Array(n); c.kerbR = new Float32Array(n); c.tunnel = new Uint8Array(n); c.half = 1e5; c.wall = 1e6; c.names = []; return c as Circuit;
   }
 

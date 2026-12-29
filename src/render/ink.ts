@@ -3,7 +3,7 @@ import { hash2, T } from './surfaces.ts';
 type N = any;
 const { Fn, vec2, vec3, vec4, float, uniform, texture, mix, smoothstep, clamp, max, min, length, dot, pow, select, screenUV, screenCoordinate, floor } = T;
 
-export type Ink = { render(r: THREE.WebGPURenderer): void; resize(w: number, h: number, outW: number, outH: number): void; speed: { value: number }; shake: { value: number }; focus: { value: THREE.Vector2 }; lens: { value: number }; aim(c: THREE.PerspectiveCamera): void };
+export type Ink = { render(r: THREE.WebGPURenderer): void; resize(w: number, h: number, outW: number, outH: number): void; dispose(): void; speed: { value: number }; shake: { value: number }; focus: { value: THREE.Vector2 }; lens: { value: number }; aim(c: THREE.PerspectiveCamera): void };
 
 /** Eight taps on a ring, used for the soft halation around sunlit plaster, lamps and tail lights. */
 const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i / 8) * Math.PI * 2), Math.sin((i / 8) * Math.PI * 2)] as const);
@@ -48,5 +48,6 @@ export function makeInk(colour: THREE.Texture): Ink {
     aim(cam) { void cam; },
     render(r) { r.setRenderTarget(null); quad.render(r); },
     resize(w, h, ow, oh) { texel.value.set(1 / w, 1 / h); px.value = Math.max(0.62, h / 1080); aspect.value = ow / oh; void oh; },
+    dispose() { m.dispose(); },
   };
 }

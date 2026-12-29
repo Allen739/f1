@@ -151,6 +151,8 @@ body { font: italic 700 calc(var(--u) * 2.4)/1 'Liberation Sans Narrow', 'Arial 
 
 .event-setup { display: grid; grid-template-columns: 1fr 1fr 1.12fr; gap: 1px; background: #ffffff24; }
 .menu .event-setup button { background: #162129; border: 0; text-align: left; padding: .85em 1em; font-size: clamp(12px, 1.96vh, 19px); }
+.menu .event-setup .venue { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .9em; padding: .62em 1em; font-weight: 700; }
+.menu .event-setup .venue small { margin: 0; }
 .menu .event-setup small { color: var(--mint); text-transform: uppercase; margin-bottom: .48em; }
 .menu .event-setup button:is(:hover, :focus-visible) { background: #233942; color: #fff; }
 .menu .event-setup [data-a=angle] { text-align: center; font: bold clamp(11px, 1.6vh, 15px) monospace; white-space: pre; padding: .45em .1em; align-content: center; }

@@ -13,6 +13,7 @@ export function coursePlate(c: Circuit) {
     return `<path d="${d}L${at(last)}" stroke="${color}"/>`;
   }).join('');
   const [x,y] = at(0);
-  return `<svg class="route" viewBox="0 0 360 ${height}" fill="none" stroke-width="3.5" stroke-linejoin="round" aria-label="Port Maren circuit and three timing sectors" role="img">
+  const label = c.venue.name.replace(/[&"<]/g, '');
+  return `<svg class="route" viewBox="0 0 360 ${height}" fill="none" stroke-width="3.5" stroke-linejoin="round" aria-label="${label} circuit and three timing sectors" role="img">
     ${strokes}<circle cx="${x}" cy="${y}" r="5" fill="white" stroke="#17191b" stroke-width="2"/></svg>`;
 }

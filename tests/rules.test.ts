@@ -3,11 +3,12 @@ import { AIDS_OFF, AIDS_ON, Car, STEP } from '../src/physics/car.ts';
 import { Circuit } from '../src/track/circuit.ts';
 import { collide, collideField } from '../src/race/contact.ts';
 import { formatTime, RECOVER_PENALTY, Session } from '../src/race/session.ts';
-import { parseBest, serialiseBest, type SavedBest } from '../src/race/best.ts';
+import { BEST_PREFIX, bestKey, loadBest, parseBest, saveBest, serialiseBest, type SavedBest } from '../src/race/best.ts';
 import { awardRace, CAREER_KEY, defaultCareer, FAST_LAP_CREDITS, FAST_LAP_POINTS, LEGACY_CAREER_KEY, parseCareer, POINTS, PRIZE, serialiseCareer, standings } from '../src/race/career.ts';
 import type { Result } from '../src/race/session.ts';
 import { TEAMS } from '../src/rivals/teams.ts';
 import { DEFAULT_PAD, defaultSettings, LEGACY_SETTINGS_KEY, loadSettings, normaliseSettings, PAD_ACTIONS, SETTINGS_KEY } from '../src/ui/settings.ts';
+import { DEFAULT_VENUE_ID, isVenueId, venueById, VENUES } from '../src/track/venues.ts';
 
 const track = new Circuit(2), L = track.length;
 
@@ -16,7 +17,11 @@ test('settings: defaults are complete and valid', () => {
   assert.equal(d.quality, 'high'); assert.equal(d.view, 'chase'); assert.deepEqual(d.aids, AIDS_ON);
   assert.equal(d.spar, true); assert.equal(d.meter, false); assert.equal(d.sound, true);
   assert.equal(d.sensitivity, 1); assert.equal(d.fov, 60); assert.equal(d.deadzone, 0.07);
+  assert.equal(d.venue, DEFAULT_VENUE_ID);
   assert.deepEqual(normaliseSettings(d), d);
+  assert.equal(normaliseSettings({ venue: 'estadio-sol' }).venue, 'estadio-sol');
+  assert.equal(normaliseSettings({ venue: 'pinar-airfield' }).venue, 'pinar-airfield');
+  for (const bad of ['monaco', '', 'PORT-MAREN', 1, null, ['port-maren']]) assert.equal(normaliseSettings({ venue: bad }).venue, DEFAULT_VENUE_ID);
 });
 
 test('settings: legacy boolean aids and old fields migrate', () => {
@@ -57,6 +62,12 @@ test('settings: stored values load, query overrides valid fields, corrupt storag
     assert.equal(s.quality, 'low'); assert.equal(s.view, 'tv'); assert.equal(s.sensitivity, 1.4); assert.equal(s.fov, 66);
     assert.equal(s.deadzone, 0.12, 'a query parameter does not touch the dead zone'); assert.equal(s.pad.camera, 5);
     assert.deepEqual(s.aids, { steering: false, traction: false, abs: false, autoGears: false });
+    assert.equal(s.venue, DEFAULT_VENUE_ID);
+    store.set(SETTINGS_KEY, JSON.stringify({ venue: 'estadio-sol' }));
+    assert.equal(loadSettings(new URLSearchParams()).venue, 'estadio-sol');
+    assert.equal(loadSettings(new URLSearchParams('venue=pinar-airfield')).venue, 'pinar-airfield');
+    assert.equal(loadSettings(new URLSearchParams('venue=nowhere')).venue, 'estadio-sol', 'an invalid query venue is ignored');
+    store.set(SETTINGS_KEY, saved);
     store.clear(); store.set(LEGACY_SETTINGS_KEY, saved);
     const old = loadSettings(new URLSearchParams());
     assert.equal(old.quality, 'medium'); assert.equal(old.sensitivity, 1.4); assert.equal(old.pad.camera, 5);
@@ -89,6 +100,81 @@ test('best: corrupt, mismatched or impossible records are rejected', () => {
   assert.equal(parseBest(JSON.stringify({ ...good, trace: good.trace.map(() => 'x') }), L), null, 'non-numeric trace');
   assert.equal(parseBest(JSON.stringify({ ...good, time: 5, sectors: [1, 2, 2] }), L), null, 'impossibly quick lap');
   assert.equal(parseBest(JSON.stringify({ ...good, time: 5000, sectors: [2000, 1500, 1500] }), L), null, 'impossibly slow lap');
+});
+
+test('best: each venue keeps its own record and legacy keys migrate to Port Maren', () => {
+  const make = (venueId: string) => {
+    const c = new Circuit(2, venueId), cells = Math.ceil(c.length / 5) + 2;
+    return { length: c.length, lap: { time: 71.25, sectors: [23.5, 24, 23.75] }, trace: Float32Array.from({ length: cells }, (_, i) => i * 0.01) };
+  };
+  const stores = new Map<string, string>();
+  const store = { getItem: (k: string) => stores.get(k) ?? null, setItem: (k: string, v: string) => void stores.set(k, v) };
+  assert.equal(BEST_PREFIX, 'aftergrid.best.'); assert.equal(bestKey('pinar-airfield'), 'aftergrid.best.pinar-airfield');
+  const sol = make('estadio-sol'), pinar = make('pinar-airfield'), maren = make(DEFAULT_VENUE_ID);
+  saveBest(store, 'estadio-sol', sol.lap, sol.trace);
+  assert.ok(loadBest(store, 'estadio-sol', sol.length));
+  assert.equal(loadBest(store, 'port-maren', maren.length), null, 'another venue does not see the record');
+  assert.equal(loadBest(store, 'pinar-airfield', pinar.length), null);
+  assert.equal(loadBest(store, 'estadio-sol', pinar.length), null, 'a record must match its venue length');
+  saveBest(store, 'nowhere', pinar.lap, pinar.trace);
+  assert.equal(loadBest(store, 'nowhere', pinar.length), null);
+
+  // Old unsuffixed keys belong to Port Maren and are copied to its own key on first read.
+  stores.clear(); stores.set('aftergrid.best', serialiseBest(maren.lap, maren.trace));
+  assert.equal(loadBest(store, 'estadio-sol', sol.length), null, 'legacy keys are only read for Port Maren');
+  const migrated = loadBest(store, DEFAULT_VENUE_ID, maren.length);
+  assert.ok(migrated); assert.ok(Math.abs(migrated.lap.time - maren.lap.time) < 0.001);
+  assert.ok(stores.has(bestKey(DEFAULT_VENUE_ID)), 'legacy record copied to the per-venue key');
+
+  stores.clear(); stores.set('saltline.best', serialiseBest(maren.lap, maren.trace));
+  assert.ok(loadBest(store, DEFAULT_VENUE_ID, maren.length), 'oldest saltline key still migrates');
+  assert.ok(stores.has(bestKey(DEFAULT_VENUE_ID)));
+});
+
+test('venues: catalogue and geometry are valid, distinct closed circuits', () => {
+  assert.equal(new Set(VENUES.map((v) => v.id)).size, VENUES.length);
+  assert.equal(DEFAULT_VENUE_ID, 'port-maren');
+  for (const bad of ['', 'port', 'nowhere', null, undefined, 3]) assert.equal(isVenueId(bad), false);
+  for (const venue of VENUES) assert.equal(venueById(venue.id), venue);
+  assert.equal(venueById('missing'), VENUES[0]);
+  for (const venue of VENUES) {
+    const c = new Circuit(2, venue.id);
+    assert.equal(c.venue, venue); assert.equal(c.half, venue.half); assert.equal(c.wall, venue.wall);
+    assert.ok(c.length > 1800 && c.length < 5000, `${venue.id} length ${c.length}`);
+    for (const arr of [c.x, c.y, c.h, c.tx, c.ty, c.k, c.slope]) assert.ok([...arr].every(Number.isFinite), `${venue.id} finite`);
+    let maxGap = 0;
+    for (let i = 0; i < c.n; i++) {
+      const j = (i + 1) % c.n;
+      assert.ok(Math.abs(Math.hypot(c.tx[i], c.ty[i]) - 1) < 1e-6, `${venue.id} tangent at ${i}`);
+      maxGap = Math.max(maxGap, Math.hypot(c.x[j] - c.x[i], c.y[j] - c.y[i]));
+    }
+    assert.ok(maxGap < 6, `${venue.id} sample gap ${maxGap}`);
+    let minSep = Infinity;
+    for (let i = 0; i < c.n; i += 2) for (let j = i + 40; j < c.n; j += 2) {
+      if (c.n - (j - i) < 40) continue;
+      minSep = Math.min(minSep, Math.hypot(c.x[i] - c.x[j], c.y[i] - c.y[j]));
+    }
+    assert.ok(minSep > c.wall * 2 + 4, `${venue.id} tracks overlap: ${minSep}`);
+    assert.equal(c.names.length, venue.corners.filter((x) => x.name).length);
+    assert.ok(c.names.every((t) => t.s >= 0 && t.s < c.length));
+    for (let i = 1; i < c.names.length; i++) assert.ok(c.names[i - 1].s <= c.names[i].s);
+    const s = new Session(c); s.startRace();
+    assert.equal(s.field.length, 8); assert.equal(s.position, 6);
+    assert.equal(new Set(s.field.map((car) => `${car.pose.x.toFixed(2)},${car.pose.y.toFixed(2)}`)).size, 8, `${venue.id} grid distinct`);
+    assert.ok(s.field.every((car) => Number.isFinite(car.centre.s) && Math.abs(car.centre.lat) < c.half), `${venue.id} grid on road`);
+  }
+});
+
+test('venues: the racing line carries a clean three-lap run on every circuit', () => {
+  for (const venue of VENUES) {
+    const c = new Circuit(2, venue.id), s = new Session(c); s.practice(false);
+    let walls = 0, steps = 0;
+    while (s.laps.length < 3 && steps++ < 120 * 260) { s.step(s.pilot.drive(s.player, STEP)); if (s.player.hit.wall > 0.3) walls++; }
+    assert.equal(s.laps.length, 3, `${venue.id} laps`);
+    assert.equal(walls, 0, `${venue.id} wall hits ${walls}`);
+    assert.equal(s.player.damage, 0, `${venue.id} damage`);
+    for (const lap of s.laps) assert.ok(lap.time > 25 && lap.time < 100 && Math.abs(lap.sectors.reduce((a, b) => a + b, 0) - lap.time) < 0.001, `${venue.id} lap ${lap.time}`);
+  }
 });
 
 test('formatTime reads minutes, seconds and milliseconds', () => {
@@ -335,20 +421,22 @@ test('player and rivals share car specifications and pay the same cost to recove
   assert.ok(r.car.speed <= 8.01);
 });
 
-test('Pro can be won from sixth with the regular car, and is not won at conservative pace', () => {
-  const s = new Session(track);
-  const run = (pace: number) => {
-    s.startRace();
-    assert.equal(s.position,6);
-    s.pilot.pace = pace;
-    for (let i=0; i<280/STEP && s.phase !== 'done'; i++) s.step(s.pilot.drive(s.player,STEP));
-    assert.equal(s.phase,'done');
-    assert.ok(s.racers.every(r => r.laps.length >= 2 && Number.isFinite(r.dist)), 'no stranded rivals');
-    return { place:s.position, time:s.time };
-  };
-  const slow=run(0.88), quick=run(1.035);
-  assert.ok(slow.place > quick.place && slow.time > quick.time);
-  assert.equal(quick.place,1);
+test('Pro can be won from sixth with the regular car on every circuit, and is not won at conservative pace', () => {
+  for (const venue of VENUES) {
+    const s = new Session(new Circuit(2, venue.id));
+    const run = (pace: number) => {
+      s.startRace();
+      assert.equal(s.position, 6);
+      s.pilot.pace = pace;
+      for (let i = 0; i < 280 / STEP && s.phase !== 'done'; i++) s.step(s.pilot.drive(s.player, STEP));
+      assert.equal(s.phase, 'done', `${venue.id} finished`);
+      assert.ok(s.racers.every((r) => r.laps.length >= 2 && Number.isFinite(r.dist)), `${venue.id} no stranded rivals`);
+      return { place: s.position, time: s.time };
+    };
+    const slow = run(0.88), quick = run(1.035);
+    assert.ok(slow.place > quick.place && slow.time > quick.time, `${venue.id} slow ${JSON.stringify(slow)} quick ${JSON.stringify(quick)}`);
+    assert.equal(quick.place, 1, `${venue.id} quick ${JSON.stringify(quick)}`);
+  }
 });
 
 test('damage: hard hits rip off bodywork, trigger mechanical faults once and recovery restores the car', () => {

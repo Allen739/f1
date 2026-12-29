@@ -7,6 +7,7 @@ import { frontage } from './grandstand.ts';
 import { Builder, type V3 } from './builder.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
+import { buildAirfield, buildStadium } from './scenery.ts';
 
 /** One spectator. They are drawn as instances and animated on the graphics card. */
 export type Fan = { x: number; y: number; z: number; turn: number; shirt: number; skin: number; tall: number; wave: boolean };
@@ -20,6 +21,14 @@ const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LET
  * the circuit the physics uses, so what you see is what you hit.
  */
 export function buildCity(circuit: Circuit): City {
+  switch (circuit.venue.theme) {
+    case 'stadium': return buildStadium(circuit);
+    case 'airfield': return buildAirfield(circuit);
+    default: return buildHarbour(circuit);
+  }
+}
+
+function buildHarbour(circuit: Circuit): City {
   const NS = circuit.n, HALF = circuit.half, WALL = circuit.wall, D = circuit.step, glow = { flag: FLAG.GLOW };
   const S = Array.from({ length: NS }, (_, i) => ({ s: i * D, x: circuit.x[i], y: circuit.y[i], h: circuit.h[i], tx: circuit.tx[i], ty: circuit.ty[i], k: circuit.k[i], tunnel: !!circuit.tunnel[i] }));
   const COARSE = Array.from({ length: Math.ceil(NS / 10) }, (_, i) => i * 10);

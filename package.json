@@ -13,7 +13,8 @@
     "study": "vite studies/art-directions --port 5188",
     "flow": "node tests/browser/flow.mjs gl",
     "menu": "node tests/browser/menu.mjs gl",
-    "touch": "node tests/browser/touch.mjs gl"
+    "touch": "node tests/browser/touch.mjs gl",
+    "venues": "node tests/browser/venues.mjs gl"
   },
   "dependencies": {
     "three": "^0.188.0"

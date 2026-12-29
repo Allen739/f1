@@ -26,7 +26,8 @@ export class Stage {
   private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
   private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
   private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
-  quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; readonly materials!: Record<string, THREE.NodeMaterial>; sunlight!: ReturnType<typeof makeSurfaces>['sunlight'];
+  quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; materials: Record<string, THREE.NodeMaterial> = {}; sunlight!: ReturnType<typeof makeSurfaces>['sunlight'];
+  private letters?: THREE.Texture; private started = false;
 
   constructor(canvas: HTMLCanvasElement, forceWebGL = false) {
     this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, forceWebGL, powerPreference: 'high-performance' });
@@ -39,12 +40,38 @@ export class Stage {
     const t = new THREE.RenderTarget(size, size, { depthBuffer: true, format: THREE.RedFormat, generateMipmaps: false }), d = new THREE.DepthTexture(size, size, THREE.UnsignedShortType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; t.depthTexture = d; return t;
   }
 
+  /** Remove the previous venue's meshes, buffers and shaders so another venue can be loaded into the same stage. */
+  private teardown() {
+    if (this.started) {
+      const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
+      const collect = (root: THREE.Object3D) => {
+        for (const child of [...root.children]) {
+          root.remove(child);
+          child.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (m.geometry) geometries.add(m.geometry);
+            if (m.material) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
+          });
+        }
+      };
+      collect(this.scene); collect(this.casters); collect(this.carCasters);
+      for (const group of this.crowd) { geometries.add(group.close); geometries.add(group.distant); }
+      geometries.add(this.carGeo);
+      for (const mat of Object.values(this.materials)) materials.add(mat);
+      this.ink?.dispose(); this.target?.dispose(); this.sunMap?.dispose(); this.carMap?.dispose();
+      this.letters?.dispose(); this.letters = undefined;
+      for (const g of geometries) g?.dispose();
+      for (const m of materials) m.dispose();
+    }
+    this.seen = []; this.lit = []; this.crowd = []; this.materials = {}; this.centre.set(1e9, 0, 0); this.everything = false;
+  }
   async load(circuit: Circuit, quality: Quality, progress: (label: string, share: number) => void) {
-    const breathe = () => new Promise((r) => setTimeout(r)); this.quality = quality;
-    progress('Waking the graphics card', 0.05); await this.renderer.init(); setMood(MOODS.golden);
+    const breathe = () => new Promise((r) => setTimeout(r)); this.teardown(); this.quality = quality;
+    progress('Waking the graphics card', 0.05); if (!this.started) { await this.renderer.init(); this.started = true; } setMood(MOODS.golden);
     this.sunMap = this.depthTarget(quality.shadow); this.carMap = this.depthTarget(1024); look.texel.value = 1 / quality.shadow; look.carTexel.value = 1 / 1024;
-    const { materials: mats, sunlight } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters: makeLetters() }); (this as { materials: typeof mats }).materials = mats; this.sunlight = sunlight;
-    progress('Building Port Maren', 0.15); await breathe(); const city = buildCity(circuit);
+    const letters = makeLetters(circuit.venue.name); this.letters = letters;
+    const { materials: mats, sunlight } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters }); this.materials = mats; this.sunlight = sunlight;
+    progress(`Building ${circuit.venue.name}`, 0.15); await breathe(); const city = buildCity(circuit);
     const layers = new Map<string, THREE.BufferGeometry[]>(); for (const { layer, geometry } of [...city.near, ...city.far]) { if (!layers.has(layer)) layers.set(layer, []); layers.get(layer)!.push(geometry); }
     for (const [layer, parts] of layers) {
       const m = new Sectors(Sectors.join(parts), mats[layer]); this.still(m); this.scene.add(m); this.seen.push(m);

@@ -29,6 +29,7 @@ const vnoise = (p: N) => {
 export class Effects {
   private puffs = new THREE.InstancedInterleavedBuffer(new Float32Array(PUFFS * STRIDE).fill(-99), STRIDE); private skids = new THREE.InstancedInterleavedBuffer(new Float32Array(SKIDS * 8), 8);
   private nextPuff = 0; private nextSkid = 0; private skidCount = 0; private r = rng(11); private skidGeo = quad();
+  private owned: THREE.Mesh[] = [];
   readonly fragments: Fragments;
   constructor(stage: Stage) {
     this.fragments = new Fragments(stage);
@@ -86,7 +87,7 @@ export class Effects {
         const alpha = den.mul(n.mul(0.36).add(0.64)).mul(vop).mul(fade).mul(near).mul(select(isFlame, float(1.15), float(1.1)));
         return [vec4(col, saturate(alpha, 0, 0.9)), vec4(0)];
       });
-      stage.add(new THREE.Mesh(g, smokeM), 6);
+      const smokeMesh = new THREE.Mesh(g, smokeM); stage.add(smokeMesh, 6); this.owned.push(smokeMesh);
       // ---- sparks and flames: additive streaks over the same buffer
       const sparkM = new THREE.NodeMaterial(); sparkM.side = THREE.DoubleSide; sparkM.name = 'sparks'; sparkM.transparent = true; sparkM.depthWrite = false; sparkM.blending = THREE.AdditiveBlending; sparkM.vertexNode = q;
       sparkM.fragmentNode = two(() => {
@@ -96,7 +97,7 @@ export class Effects {
         const hot = mix(vec3(1, 0.7, 0.28), vec3(1, 0.16, 0.02), saturate(tt, 0, 1));
         return [vec4(hot.mul(core.mul(1.05)), saturate(core, 0, 1)), vec4(0)];
       });
-      stage.add(new THREE.Mesh(g, sparkM), 7);
+      const sparkMesh = new THREE.Mesh(g, sparkM); stage.add(sparkMesh, 7); this.owned.push(sparkMesh);
       void flame; void clip; void atan; void log2;
     }
     { // tyre marks: from, width; to, strength. They borrow the road's identity so no ink line runs round them
@@ -104,8 +105,18 @@ export class Effects {
       const a = attribute('sa', 'vec4'), b = attribute('sb', 'vec4'), d = b.xyz.sub(a.xyz), n = normalize(vec3(d.z, 0, d.x.negate())), w = mix(a.xyz, b.xyz, P.y.mul(0.52).add(0.5)).add(n.mul(P.x.mul(a.w))).add(vec3(0, 0.016, 0)), q = clip(w).toVar(), v = varying(vec4(P.x, dot(w.xz, vec2(1, 1)), q.w, b.w)), sh = varying(look.shadowM.mul(vec4(w, 1)).xyz);
       const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.name = 'skids'; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.vertexNode = q; const lit = stage.sunlight(sh);
       m.fragmentNode = two(() => { const grain = fract(sin(floor(v.y.mul(5)).mul(12.99).add(floor(v.x.mul(4)).mul(78.2))).mul(4375.5)), edge = abs(v.x).add(grain.mul(0.35)); Discard(edge.greaterThan(v.w.mul(0.9).add(0.35))); const t = lit; return [vec4(enc(look.pal.element(int(0))).mul(mix(vec3(0.52, 0.47, 0.58), vec3(0.36, 0.32, 0.44), v.w)).mul(mix(look.tint, vec3(1), t)), max(t, 0.5)), vec4(0)]; });
-      stage.add(new THREE.Mesh(g, m), 1);
+      const skidMesh = new THREE.Mesh(g, m); stage.add(skidMesh, 1); this.owned.push(skidMesh);
     }
+  }
+  /** Release every mesh, geometry and shader this effect instance put on the stage. */
+  dispose() {
+    this.fragments.dispose();
+    const dropped = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>();
+    for (const mesh of this.owned) { mesh.removeFromParent(); dropped.add(mesh.geometry); mats.add(mesh.material as THREE.Material); }
+    dropped.add(this.skidGeo);
+    for (const g of dropped) g?.dispose();
+    for (const m of mats) m.dispose();
+    this.owned.length = 0;
   }
   private emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, kind: number, t: number, opacity: number, buoy: number, spin: number) {
     const o = this.nextPuff * STRIDE, a = this.puffs.array;
