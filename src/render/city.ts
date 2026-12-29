@@ -69,6 +69,9 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   g.box(340, 2.68, 15.7, 1160, 0.35, 0.6, R.LIGHTMETAL);
   // breakwater
   g.box(300, -2, 210, 640, 5.5, 9, R.STONE); g.at(-16, 0, 210); g.lathe([[2.4, 3.5], [1.8, 11], [2.3, 11], [2.3, 11.6], [1.3, 11.6], [1.3, 13.6], [0.01, 15]], (i) => (i === 4 ? R.LAMP : R.ACC1), 10); g.pop();
+  // Beacon at the outer end of the breakwater, red and white bands over the harbour mouth.
+  g.at(608, 0, 210); g.lathe([[3.0, 0.5], [2.5, 2.2], [1.8, 9.5], [2.0, 10.1], [1.1, 10.2], [1.1, 12.6], [1.55, 12.8], [1.55, 13.2], [1.1, 13.3], [1.1, 14.2], [0.01, 15.6]], (i) => (i === 3 || i === 6 ? R.LAMP : i === 1 || i === 4 ? R.ACC1 : R.HULL), 12, { flag: FLAG.GLOW }); g.pop();
+  for (let x = -10; x < 606; x += 12) { g.box(x, 5.0, 205.4, 0.14, 1.0, 0.14, R.METAL); g.box(x, 5.75, 205.4, 11.5, 0.07, 0.07, R.METAL); }
 
   // ---- road, lines, kerbs, barriers
   for (let i = 0; i < NS; i++) {
@@ -177,9 +180,37 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   }
   for (const z of [-10.1, 10.1]) g.box(503, 11.4, z, 134, 0.85, 1.25, R.METAL);
 
-  // ---- lamps along the quay
-  for (let x = 580; x > -190; x -= 40) { g.box(x, 2.7, -10.6, 0.28, 13.8, 0.28, R.METAL); g.box(x, 16.3, -8.9, 0.22, 0.22, 3.6, R.METAL); g.box(x, 16.0, -7.4, 1.7, 0.34, 0.9, R.METAL); g.quad([x - 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.05], [x - 0.75, 15.97, -7.05], R.LAMP, glow); }
+  // ---- lamps along the quay, each dressed with twin race-week banners
+  for (let x = 580, k = 0; x > -190; x -= 40, k++) {
+    g.box(x, 2.7, -10.6, 0.28, 13.8, 0.28, R.METAL); g.box(x, 16.3, -8.9, 0.22, 0.22, 3.6, R.METAL); g.box(x, 16.0, -7.4, 1.7, 0.34, 0.9, R.METAL); g.quad([x - 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.75], [x + 0.75, 15.97, -7.05], [x - 0.75, 15.97, -7.05], R.LAMP, glow);
+    const bi = [R.ACC1, R.ACC3, R.ACC2, R.HULL][k % 4], bj = [R.HULL, R.ACC1, R.HULL, R.ACC3][k % 4];
+    g.box(x + 0.22, 14.7, -10.2, 0.46, 0.08, 0.08, R.METAL);
+    for (let q = 0; q < 2; q++) {
+      const z0 = -10.2 + q * 0.72, z1 = z0 + 0.62;
+      g.quad([x + 0.26, 11.1, z0], [x + 0.26, 11.1, z1], [x + 0.26, 14.65, z1], [x + 0.26, 14.65, z0], bi, { ao: [0.86, 0.86, 1, 1] });
+      g.quad([x + 0.285, 12.45, z0 + 0.08], [x + 0.285, 12.45, z1 - 0.08], [x + 0.285, 13.25, z1 - 0.08], [x + 0.285, 13.25, z0 + 0.08], bj, { ao: 1 });
+    }
+  }
   for (let x = 560; x > -190; x -= 20) { g.box(x, 2.7, 14.6, 0.12, 4.2, 0.12, R.METAL); g.blob(x, 7.1, 14.6, 0.27, 0.27, 0.27, R.LAMP, 8, 5, glow); }
+
+  // ---- promenade life: benches, café tables and striped parasols under the palms
+  {
+    const ex = rng(23), cols = [R.ACC1, R.ACC3, R.ACC2];
+    for (const x of [396, 330, 210, 156, 84, 12, -60, -132]) {
+      const z = 11.0;
+      for (const q of [-0.78, 0.78]) { g.box(x + q, 2.7, z, 0.11, 0.44, 0.55, R.METAL); g.box(x + q, 2.7, z - 0.31, 0.09, 0.96, 0.09, R.METAL); }
+      g.box(x, 3.14, z, 2.0, 0.11, 0.6, R.TRUNK); g.box(x, 3.25, z - 0.3, 2.0, 0.55, 0.11, R.TRUNK);
+    }
+    for (const x of [372, 252, 228, 108, 36, -36, -108]) {
+      const z = 13.1, col = cols[Math.floor(ex() * 3)];
+      g.at(x, 2.7, z);
+      g.lathe([[0.04, 0], [0.04, 3.22]], () => R.LIGHTMETAL, 6);
+      g.lathe([[0.02, 3.38], [0.52, 3.06], [1.38, 2.5], [1.56, 2.34]], (i, j) => (j % 2 ? col : R.HULL), 12);
+      g.lathe([[0.05, 0], [0.05, 0.72], [0.58, 0.72], [0.62, 0.78]], (i) => (i < 2 ? R.METAL : R.HULL), 10);
+      g.pop();
+      for (const a of [0.4, 2.5, 4.6]) { const cx = x + Math.cos(a) * 1.05, cz = z + Math.sin(a) * 1.05; g.at(cx, 2.7, cz, -a); g.box(0, 0, 0, 0.42, 0.45, 0.42, R.LIGHTMETAL); g.pop(); }
+    }
+  }
 
   // ---- palms and pines
   function palm(x: number, y: number, z: number, h: number) {
@@ -198,7 +229,11 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   const walls = [R.WALL1, R.WALL2, R.WALL3, R.WALL4];
   function house(x: number, y: number, w: number, d: number, h: number, seed: number, rot = 0) {
     const base = Math.min(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => groundH(x + (a * w) / 2, y + (b * d) / 2))) - 0.5, top = Math.max(groundH(x, y), base + 0.5) + h, tall = top - base, wall = walls[Math.floor(seed * 97) % 4], roof = seed * 31 % 1 < 0.78 ? R.ROOF : R.ROOF2;
-    g.at(x, base, -y, rot); g.box(0, 0, 0, w, tall, d, wall, { layer: 'facade', seed, aoBase: 0.72, ao: 1, noTop: true });
+    g.at(x, base, -y, rot);
+    // Stone plinth and a projecting white cornice give every house a proper silhouette.
+    g.box(0, 0, 0, w + 0.16, 0.54, d + 0.16, R.CONCRETE, { aoBase: 0.82, ao: 0.92 });
+    g.box(0, 0, 0, w, tall, d, wall, { layer: 'facade', seed, aoBase: 0.72, ao: 1, noTop: true });
+    g.box(0, tall - 0.28, 0, w + 0.4, 0.3, d + 0.4, R.LIGHTMETAL, { seed, top: roof, ao: 0.96 });
     const street = nearest(x, y);
     if (street.d < 47) {
       const dx = street.p.x - x, dz = y - street.p.y;
@@ -213,11 +248,44 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       }
     }
     const o = 0.35, X = w / 2 + o, Z = d / 2 + o, T = tall;
-    if (seed * 57 % 1 < 0.76) { const k = Math.min(w, d) * 0.3, alongX = w > d;
+    const pitched = seed * 57 % 1 < 0.76, k = Math.min(w, d) * 0.3, alongX = w > d;
+    if (pitched) {
       if (alongX) { g.quad([-X, T - 0.1, Z], [X, T - 0.1, Z], [X, T + k, 0], [-X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); g.quad([X, T - 0.1, -Z], [-X, T - 0.1, -Z], [-X, T + k, 0], [X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); for (const s of [1, -1]) g.tri([s * w / 2, T - 0.1, d / 2], [s * w / 2, T - 0.1, -d / 2], [s * w / 2, T + k - 0.1, 0], wall); }
       else { g.quad([X, T - 0.1, Z], [X, T - 0.1, -Z], [0, T + k, -Z], [0, T + k, Z], roof, { ao: [0.85, 0.85, 1, 1] }); g.quad([-X, T - 0.1, -Z], [-X, T - 0.1, Z], [0, T + k, Z], [0, T + k, -Z], roof, { ao: [0.85, 0.85, 1, 1] }); for (const s of [1, -1]) g.tri([-w / 2, T - 0.1, s * d / 2], [w / 2, T - 0.1, s * d / 2], [0, T + k - 0.1, s * d / 2], wall); }
       if (seed * 13 % 1 < 0.6) g.box(w * 0.22, T, d * 0.16, 0.9, k + 0.9, 0.9, wall, { top: R.ROOF2 });
-    } else { g.box(0, T, 0, w + 0.5, 0.5, d + 0.5, R.LIGHTMETAL, { top: R.LIGHTMETAL }); g.box(w * 0.15, T + 0.5, 0, w * 0.35, 1.9, d * 0.4, wall); }
+      // chimney stack with a dark flue cap
+      if (seed * 41 % 1 < 0.86) {
+        const cx = (seed * 71 % 1 - 0.5) * w * 0.46, cz = (seed * 29 % 1 - 0.5) * d * 0.3, ch = k * 0.62 + 1.6, topY = T + k * 0.42 + ch;
+        g.box(cx, T + k * 0.28, cz, 0.68, ch, 0.68, wall, { ao: 0.92 });
+        g.box(cx, topY, cz, 0.94, 0.17, 0.94, R.ROOF2);
+        g.box(cx, topY + 0.17, cz, 0.34, 0.32, 0.34, R.CARBON);
+      }
+      // dormer window rising out of the street-facing slope
+      if (alongX && seed * 19 % 1 < 0.55) {
+        const dx = (seed * 53 % 1 - 0.5) * w * 0.42, dz = d * 0.28, dy = T + k * 0.3;
+        g.box(dx, dy, dz, 1.02, 1.3, 1.25, wall, { ao: 0.92 });
+        g.box(dx, dy + 1.3, dz, 1.18, 0.16, 1.42, R.LIGHTMETAL);
+        g.quad([dx - 0.34, dy + 0.42, dz + 0.635], [dx + 0.34, dy + 0.42, dz + 0.635], [dx + 0.34, dy + 1.02, dz + 0.635], [dx - 0.34, dy + 1.02, dz + 0.635], R.GLASS);
+        g.box(dx, dy + 0.36, dz + 0.67, 0.86, 0.08, 0.16, R.LIGHTMETAL);
+      }
+    } else {
+      g.box(0, T, 0, w + 0.5, 0.5, d + 0.5, R.LIGHTMETAL, { top: R.LIGHTMETAL }); g.box(w * 0.15, T + 0.5, 0, w * 0.35, 1.9, d * 0.4, wall);
+      // rooftop water tank, plant and solar water heater
+      if (seed * 67 % 1 < 0.78) {
+        const tx = -w * 0.26, tz = -d * 0.2;
+        g.at(tx, T + 0.5, tz);
+        for (const [sx, sz] of [[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]]) g.box(sx, 0, sz, 0.09, 0.24, 0.09, R.METAL);
+        g.lathe([[0.01, 0.2], [0.56, 0.2], [0.58, 1.42], [0.7, 1.42], [0.7, 1.6], [0.01, 1.64]], (i) => (i < 2 || i > 3 ? R.METAL : R.LIGHTMETAL), 10);
+        g.pop();
+      }
+      if (seed * 83 % 1 < 0.6) {
+        const px = w * 0.32, pz = d * 0.24;
+        for (const q of [-1, 1]) g.box(px, T + 0.52, pz + q * 0.72, 0.09, 1.25, 0.09, R.METAL);
+        g.box(px, T + 1.76, pz, 0.12, 0.1, 1.7, R.METAL);
+        for (let q = 0; q < 4; q++) g.quad([px - 0.58, T + 1.3, pz - 0.82 + q * 0.43], [px - 0.58, T + 1.3, pz - 0.46 + q * 0.43], [px + 0.58, T + 1.62, pz - 0.46 + q * 0.43], [px + 0.58, T + 1.62, pz - 0.82 + q * 0.43], q % 2 ? R.ACC3 : R.GLASS);
+      }
+      if (seed * 31 % 1 < 0.4) { g.box(-w * 0.3, T + 0.5, d * 0.26, 1.1, 0.55, 1.1, R.TREE, { top: R.TREE2 }); g.blob(-w * 0.3, T + 1.15, d * 0.26, 0.66, 0.48, 0.66, R.TREE, 7, 4); }
+    }
     g.pop();
   }
   // Leave the easternmost lot open where Harbour Gate runs beside the waterfront.
@@ -227,8 +295,33 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     if (x < 636 - WALL - 1.5) house(x - w / 2, 47, w - 0.2, 14, h, seed);
     x -= w;
   }
-  // market arcade below the old town
-  for (let k = 0; k < 26; k++) { const x = 236 - k * 15; if (x < -170) break; g.at(x, 2.6, -42); g.box(0, 0, -2, 15, 4.6, 7, R.WALL2, { seed: 0.31 }); for (let a = -1; a <= 1; a++) { g.box(a * 4.8, 0.1, 1.52, 3.4, 3.2, 0.06, R.GLASS); } g.quad([-7.5, 3.6, 4.4], [7.5, 3.6, 4.4], [7.5, 4.4, 1.5], [-7.5, 4.4, 1.5], k % 3 ? R.ACC1 : R.ACC2); g.box(0, 4.6, -2, 15.2, 0.4, 7.4, R.LIGHTMETAL); g.pop(); }
+  // market arcade below the old town, with produce crates, warm lanterns and striped canopies
+  for (let k = 0; k < 26; k++) {
+    const x = 236 - k * 15; if (x < -170) break;
+    g.at(x, 2.6, -42);
+    g.box(0, 0, -2, 15, 4.6, 7, R.WALL2, { seed: 0.31 });
+    for (let a = -1; a <= 1; a++) {
+      const cx = a * 4.8;
+      g.box(cx, 0.1, 1.52, 3.4, 3.2, 0.06, R.GLASS);
+      g.box(cx, 0.08, 2.62, 2.95, 0.76, 1.2, R.TRUNK);
+      g.box(cx, 0.84, 2.62, 3.08, 0.13, 1.36, R.STONE);
+      for (let q = 0; q < 4; q++) {
+        const px = cx - 1.02 + q * 0.68, ci = (k + q + a + 12) % 4;
+        g.box(px, 0.97, 2.62, 0.56, 0.3 + ((k + q) % 3) * 0.06, 0.92, [R.TREE, R.ACC1, R.ACC2, R.ACC3][ci], { ao: 0.95 });
+      }
+      g.box(cx, 3.22, 3.62, 0.05, 0.66, 0.05, R.METAL);
+      g.blob(cx, 3.08, 3.62, 0.17, 0.23, 0.17, R.LAMP, 6, 4, glow);
+    }
+    // scalloped awning valance in two colours
+    for (let q = 0; q < 10; q++) {
+      const xa = -7.5 + q * 1.5, xb = xa + 1.5, role = (q + k) % 2 ? R.ACC1 : R.ACC2;
+      g.quad([xa, 3.6, 4.4], [xb, 3.6, 4.4], [xb, 3.28, 4.52], [xa, 3.28, 4.52], role);
+      g.quad([xa, 4.0, 4.4], [xb, 4.0, 4.4], [xb, 3.6, 4.4], [xa, 3.6, 4.4], role);
+    }
+    g.quad([-7.5, 4.0, 4.4], [7.5, 4.0, 4.4], [7.5, 4.4, 1.5], [-7.5, 4.4, 1.5], k % 3 ? R.ACC1 : R.ACC2);
+    g.box(0, 4.6, -2, 15.2, 0.4, 7.4, R.LIGHTMETAL);
+    g.pop();
+  }
   for (let y = 58; y < 470; y += 13.5) for (let x = -650; x < 760; ) {
     const w = 8 + r() * 6.5, d = 8.5 + r() * 2.5, cx = x + w / 2, cy = y + (r() - 0.5) * 3, seed = r(); x += w + (r() < 0.2 ? 4 + r() * 5 : 0.35);
     if (cy < 100 && cx > -245 && cx < 640 && cy < 56) continue;
@@ -253,11 +346,18 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   { const x = -262, y = 40; g.at(x, 2.6, -y); const o = { ao: 0.95 }; g.box(-2, 0, 14.6, 5, 10.5, 10, R.CONCRETE, o); g.box(-2, 0, -14.6, 5, 10.5, 10, R.CONCRETE, o); g.box(-2, 6.2, 0, 5, 5.3, 20, R.CONCRETE, o); g.box(0.7, 6.2, 0, 0.5, 0.7, 20, R.ACC1); g.box(0.4, 11.3, 0, 1, 0.6, 40, R.LIGHTMETAL); g.quad([0.62, 7.5, 9], [0.62, 7.5, -9], [0.62, 9.7, -9], [0.62, 9.7, 9], R.CONCRETE, { layer: 'sign', uv: signUV(0), role2: R.CARBON }); g.pop(); }
 
   // ---- cranes
-  function crane(x: number, z: number, a: number, s: number) { g.at(x, 2.6, z, a, s); const t = (p: V3[], w: number, role: number = R.ACC2) => g.tube(p, w, role, 4);
+  function crane(x: number, z: number, a: number, s: number, load = 0) { g.at(x, 2.6, z, a, s); const t = (p: V3[], w: number, role: number = R.ACC2) => g.tube(p, w, role, 4);
     for (const q of [4, -4]) { t([[q, 0, 2.3], [q * 0.8, 15, 2.1]], 0.36); t([[q, 0, -2.3], [q * 0.8, 15, -2.1]], 0.36); t([[q, 6, 2.2], [q, 6, -2.2]], 0.2); t([[q, 6, 2.2], [q * 0.8, 15, -2.1]], 0.14); } g.box(0, 15, 0, 9.5, 1.1, 7.5, R.ACC2); g.box(-1, 16.1, 0, 7, 4.2, 5, R.HULL); g.box(2.9, 17.4, 0, 1.6, 2.2, 3.4, R.GLASS); g.box(-5.2, 16.4, 0, 2.6, 2.6, 5.4, R.CARBON);
     t([[-0.5, 20, 0], [0.5, 29, 0]], 0.5); for (const q of [1, -1]) { t([[3, 18.5, q * 1.2], [26, 34, q * 0.4]], 0.24); t([[3, 20.5, q * 0.9], [26, 34.6, q * 0.3]], 0.2); } for (let i = 0; i < 9; i++) { const u = i / 9, v = (i + 1) / 9; t([[3 + 23 * u, 18.5 + 15.5 * u, 1.2 - 0.8 * u], [3 + 23 * v, 20.5 + 14.1 * v, -0.9 + 0.6 * v]], 0.1); t([[3 + 23 * u, 20.5 + 14.1 * u, 0.9 - 0.6 * u], [3 + 23 * v, 18.5 + 15.5 * v, -1.2 + 0.8 * v]], 0.1); }
-    t([[0.5, 29, 0], [26, 34.4, 0]], 0.09, R.METAL); t([[0.5, 29, 0], [-6, 19, 0]], 0.09, R.METAL); t([[26, 34, 0], [26, 13, 0]], 0.07, R.METAL); g.box(26, 11.6, 0, 1, 1.5, 0.7, R.ACC1); g.pop(); }
-  crane(-122, 13, -0.12, 1.0); crane(-204, 24, -0.6, 1.25);
+    t([[0.5, 29, 0], [26, 34.4, 0]], 0.09, R.METAL); t([[0.5, 29, 0], [-6, 19, 0]], 0.09, R.METAL); t([[26, 34, 0], [26, 13, 0]], 0.07, R.METAL); g.box(26, 11.6, 0, 1, 1.5, 0.7, R.ACC1);
+    if (load) {
+      for (const q of [-2.4, 2.4]) for (const u of [-1.05, 1.05]) t([[26 + u * 0.6, 11.7, q * 0.45], [26 + u, 10.0, q]], 0.035, R.METAL);
+      g.box(26, 7.42, 0, 2.5, 2.58, 6.2, load); g.box(26, 10.0, 0, 2.62, 0.16, 6.32, R.METAL);
+      for (let q = -2.5; q <= 2.6; q += 0.5) g.box(26.01, 7.55, q, 2.56, 2.3, 0.06, R.CARBON);
+      g.blob(26, 35.2, 0, 0.16, 0.2, 0.16, R.ACC1, 6, 4, glow);
+    }
+    g.pop(); }
+  crane(-122, 13, -0.12, 1.0, R.ACC3); crane(-204, 24, -0.6, 1.25); crane(602, 11.5, 0.42, 0.96, R.ACC2);
   for (let k = 0; k < 14; k++) { const x = -212 + (k % 5) * 6.6, z = 12.6, l = Math.floor(k / 5); g.box(x, 2.7 + l * 2.6, z, 6.2, 2.55, 2.5, [R.ACC1, R.ACC3, R.WALL1, R.ACC2, R.HULL][(k * 3 + l) % 5]); }
 
   // ---- boats
@@ -279,9 +379,99 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   sail(196, 58, 12, 1.25, true, R.ACC1); sail(150, 96, 13, 0.9, true, R.HULL); sail(60, 74, 11, 1.1, true, R.ACC2);
   yacht(-330, 235, 42, 1.75, R.ACC3); yacht(-60, 210, 20, -1.2, R.ACC1);
 
+  // ---- harbour shipping: a container ship riding at anchor off the quay, plus channel markers
+  function cargoShip(x: number, z: number, L: number, a: number, hull: number) {
+    g.at(x, 0, z, a);
+    const B = L * 0.112, F = 3.4, n = 14, rings: V3[][] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, bow = Math.max(0, (t - 0.78) / 0.22), taper = Math.max(0.17, Math.sqrt(Math.max(0, 1 - bow * bow))), w = B * taper, z0 = (t - 0.5) * L, rise = 1.5 * bow * bow;
+      rings.push([[-w * 0.72, -1.8, z0 - t * L * 0.035], [-w, 0.25, z0 - t * L * 0.02], [-w, F + rise * 0.35, z0], [w, F + rise * 0.35, z0], [w, 0.25, z0 - t * L * 0.02], [w * 0.72, -1.8, z0 - t * L * 0.035]]);
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < 5; j++) g.quad(rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j], j === 2 ? R.TRUNK : j === 1 || j === 3 ? R.HULL : hull);
+    g.quad(rings[0][0], rings[0][2], rings[0][3], rings[0][5], hull);
+    // deck cargo: weathered boxes stacked in bright port colours
+    const cW = 2.42, cH = 2.56, cL = 6.0, cols = 5, rows = 6;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const cz = -L * 0.27 + r * cL, cx = (c - (cols - 1) / 2) * cW, stack = 1 + ((r * 7 + c * 5) % 3 === 0 ? 2 : (r * 3 + c) % 2);
+      for (let h = 0; h < stack; h++) {
+        const col = [R.ACC1, R.ACC3, R.ACC2, R.HULL, R.WALL1, R.WALL4, R.CARBON][(r * 3 + c * 5 + h * 2) % 7];
+        g.box(cx, F + 0.15 + h * cH, cz, cW * 0.93, cH * 0.95, cL * 0.92, col, { ao: 0.96, seed: ((r * 17 + c * 7 + h * 3) % 10) / 10 });
+      }
+    }
+    const sz = -L * 0.36, sw = B * 0.92, sd = L * 0.105;
+    g.box(0, F, sz, sw * 1.35, 4.9, sd, R.HULL, { ao: 0.95 });
+    g.box(0, F + 4.9, sz, sw * 1.05, 2.9, sd * 1.35, R.HULL, { ao: 0.96 });
+    g.box(0, F + 7.8, sz, sw * 0.78, 2.5, sd * 1.05, R.HULL, { ao: 0.96 });
+    g.box(0, F + 10.3, sz, sw * 0.96, 0.34, sd * 1.28, R.LIGHTMETAL);
+    for (let k = -2; k <= 2; k++) {
+      g.box(k * sw * 0.16, F + 8.25, sz + sd * 0.68, sw * 0.24, 1.0, 0.16, R.GLASS);
+      g.box(k * sw * 0.14, F + 5.4, sz + sd * 0.86, sw * 0.22, 0.86, 0.14, R.GLASS);
+    }
+    const fz = sz - L * 0.035;
+    g.box(0, F + 10.6, fz, 2.6, 3.8, 3.4, R.ACC1); g.box(0, F + 12.3, fz, 2.66, 0.85, 3.46, R.HULL); g.box(0, F + 14.4, fz, 2.82, 0.22, 3.62, R.CARBON);
+    g.tube([[0, F + 10.6, sz + sd * 0.3], [0, F + 17.6, sz + sd * 0.24]], 0.12, R.LIGHTMETAL, 5);
+    g.box(0, F + 15.2, sz + sd * 0.26, 3.8, 0.12, 0.12, R.LIGHTMETAL);
+    g.blob(0, F + 17.8, sz + sd * 0.24, 0.18, 0.22, 0.18, R.ACC1, 6, 4, glow);
+    for (const s of [-1, 1]) g.blob(s * sw * 0.82, F + 5.1, sz + 1.2, 0.62, 0.52, 2.1, R.ACC2, 8, 5);
+    g.pop();
+  }
+  cargoShip(248, 132, 82, 1.12, R.ACC1);
+  cargoShip(-520, 250, 48, 0.68, R.ACC3);
+  function buoy(x: number, z: number, role: number) {
+    g.at(x, 0, z);
+    g.lathe([[0.02, 0.0], [0.72, 0.25], [0.84, 0.82], [0.52, 1.22], [0.16, 1.58], [0.16, 2.42], [0.34, 2.48], [0.34, 2.72], [0.02, 2.8]], (i) => (i === 4 || i === 5 ? R.LAMP : i >= 6 ? R.METAL : role), 8);
+    g.pop();
+  }
+  for (const [x, z, c] of [[72, 74, R.ACC1], [178, 108, R.ACC2], [-26, 92, R.ACC2], [-196, 152, R.ACC1], [438, 78, R.ACC1], [372, 268, R.ACC2], [-276, 322, R.ACC1], [116, 342, R.ACC2], [-622, 172, R.ACC1]] as [number, number, number][]) buoy(x, z, c);
+
   // ---- far hills, as flat cut-outs
   const ridge = (pts: [number, number][], base: number, amp: number, f: number, ph: number, role: number) => { for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 24; k++) { const t0 = k / 24, t1 = (k + 1) / 24, q = (t: number): [number, number, number] => { const x = lerp(pts[i][0], pts[i + 1][0], t), y = lerp(pts[i][1], pts[i + 1][1], t), u = (i + t) * f + ph, e = Math.sin(Math.PI * clamp((i + t) / (pts.length - 1))) ** 0.4; return [x, (base + amp * (Math.sin(u) * 0.5 + Math.sin(u * 2.3 + 1) * 0.3 + Math.sin(u * 5.1) * 0.12)) * e, -y]; }, a = q(t0), b = q(t1); farG.quad([a[0], -10, a[2]], [b[0], -10, b[2]], b, a, role, { flag: FLAG.FAR }); } };
   ridge([[-2300, -300], [-2000, 500], [-1500, 1100], [-700, 1500], [200, 1650], [1200, 1500], [2000, 900], [2300, 0]], 330, 190, 1.7, 0.4, R.FAR2);
   ridge([[-1500, 260], [-1150, 700], [-700, 930], [-100, 1000], [500, 980], [1100, 900], [1500, 500], [1600, -40]], 190, 90, 2.3, 2, R.FAR1);
+
+  // ---- upper town: pale houses climb the western and eastern slopes, tiny blocks read as a real horizon town
+  {
+    const ft = rng(31);
+    const farHouse = (x: number, y: number, sc: number) => {
+      const z = -y, b = groundH(x, y) - 0.7, w = (5 + ft() * 7) * sc, d = (5 + ft() * 7) * sc, hh = (4.2 + ft() * 5.6) * sc, role = ft() < 0.5 ? R.WALL2 : R.WALL3;
+      farG.box(x, b, z, w, hh, d, role, { flag: FLAG.FAR });
+      farG.box(x, b + hh, z, w * 0.86, 1.25 * sc, d * 0.86, ft() < 0.55 ? R.ROOF : R.ROOF2, { flag: FLAG.FAR });
+    };
+    for (let k = 0; k < 320; k++) {
+      const x = -760 + ft() * 1580, y = 290 + ft() * 470;
+      if (land(x, y) < 24 || groundH(x, y) < 12 || (x < -255 && y < 150)) continue;
+      if (nearest(x, y).d < 28 || Math.hypot(x + 170, y - 300) < 34) continue;
+      farHouse(x, y, 0.85 + ft() * 0.75);
+    }
+  }
+  // Hilltop fort watching over the bay: weathered bastion walls, a square keep with a pyramidal roof and a round tower.
+  {
+    const fx = -480, fy = 500, fb = groundH(fx, fy) - 1.6;
+    g.at(fx, fb, -fy, 0.22);
+    g.box(0, 0, 0, 46, 11, 28, R.STONE, { layer: 'facade', seed: 0.83, aoBase: 0.8, ao: 0.95, noTop: true });
+    g.box(0, 11, 0, 48, 0.8, 30, R.CONCRETE, { ao: 0.95 });
+    for (let k = -4; k <= 4; k++) { g.box(k * 5.4, 11.8, -14.2, 2.3, 1.8, 0.8, R.STONE); g.box(k * 5.4, 11.8, 14.2, 2.3, 1.8, 0.8, R.STONE); }
+    for (let k = -2; k <= 2; k++) { g.box(-22.4, 11.8, k * 5.4, 0.8, 1.8, 2.3, R.STONE); g.box(22.4, 11.8, k * 5.4, 0.8, 1.8, 2.3, R.STONE); }
+    g.at(-14, 11, 0);
+    g.box(0, 0, 0, 9.5, 25, 9.5, R.STONE, { layer: 'facade', seed: 0.61, aoBase: 0.84 });
+    g.box(0, 25, 0, 10.8, 0.95, 10.8, R.CONCRETE);
+    for (const [ax, az] of [[-4.4, -4.4], [4.4, -4.4], [4.4, 4.4], [-4.4, 4.4]]) g.box(ax, 25.95, az, 1.7, 2.3, 1.7, R.STONE);
+    g.lathe([[6.0, 25.95], [0.02, 32.5]], () => R.ROOF, 4);
+    g.pop();
+    g.at(15, 11, 0);
+    g.lathe([[4.3, 0], [4.0, 9.4], [4.7, 9.8], [4.7, 11], [0.02, 11.2]], (i) => (i >= 4 ? R.ROOF2 : R.WALL2), 12);
+    g.pop();
+    g.pop();
+  }
+  // ---- extra cypress and umbrella pines on the upper slopes and the headland
+  {
+    const tr = rng(37);
+    for (let k = 0; k < 130; k++) {
+      const x = -690 + tr() * 1440, y = 230 + tr() * 470;
+      if (land(x, y) < 20 || nearest(x, y).d < 18 || Math.hypot(x + 170, y - 300) < 28 || Math.hypot(x + 480, y - 500) < 34) continue;
+      const h = groundH(x, y) - 0.35;
+      if (tr() < 0.52) pine(x, h, -y, 0.9 + tr() * 0.7); else cypress(x, h, -y, 6.2 + tr() * 5.2);
+    }
+  }
   return { near: g.build(), far: farG.build(), fans };
 }

@@ -43,6 +43,17 @@ export function setMood(m: Mood) {
 
 const FLAT = (n: N) => varying(n).setInterpolation(THREE.InterpolationSamplingType.FLAT, THREE.InterpolationSamplingMode.EITHER);
 const hash2 = Fn(([p]: N[]) => { const q = fract(p.mul(vec2(123.34, 456.21))).toVar(); q.addAssign(dot(q, q.add(45.32))); return fract(q.x.mul(q.y)); });
+/** Smooth value noise and a four-octave fbm used for cloud decks, wave swells and plaster weathering. */
+const vnoise = Fn(([p]: N[]) => {
+  const i = floor(p), f = fract(p), u = f.mul(f).mul(vec2(3, 3).sub(f.mul(2)));
+  const a = hash2(i), b = hash2(i.add(vec2(1, 0))), c = hash2(i.add(vec2(0, 1))), d = hash2(i.add(vec2(1, 1)));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+});
+const fbm2 = Fn(([p]: N[]) => vnoise(p).mul(0.5)
+  .add(vnoise(p.mul(2.07).add(vec2(17.3, 9.1))).mul(0.25))
+  .add(vnoise(p.mul(4.13).add(vec2(4.7, 23.5))).mul(0.125))
+  .add(vnoise(p.mul(8.31).add(vec2(31.1, 2.3))).mul(0.0625))
+  .div(0.9375));
 
 /** Light the scene in linear space, roll the highlights off, then encode to the screen. */
 export const enc = (c: N) => pow(clamp(c, 0, 1), vec3(1 / 2.2));
@@ -157,18 +168,61 @@ export function makeSurfaces(maps: Maps) {
         emission = L.mul(look.lamp.mul(0.22).add(0.02));
       }
       if (kind === 'road') {
-        // Smooth asphalt, a rubbered-in racing line, expansion joints and the cool shadow of the tunnel.
-        const across = abs(vUv.x), noise = hash2(floor(vUv.mul(vec2(17, 29)))).sub(0.5), detail = float(1).sub(smoothstep(12, 42, dist));
-        const gx = across.sub(sin(vUv.y.mul(0.012)).mul(1.1)).div(2.6), groove = exp(gx.mul(gx).negate());
-        L.mulAssign(float(1).sub(groove.mul(0.24)).sub(noise.mul(detail).mul(0.055)));
-        const j = abs(fract(vUv.y.div(12)).sub(0.5)).mul(12), jw = fwidth(vUv.y).add(0.02);
-        const joint = float(1).sub(smoothstep(0.02, jw.add(0.03), float(0.5).sub(abs(fract(vUv.y.div(12)).sub(0.5))).mul(12)));
-        const seam = float(1).sub(smoothstep(0.02, jw.add(0.03), abs(fract(vUv.y.div(12)).sub(0.5)).mul(12)));
-        L.mulAssign(float(1).sub(seam.mul(detail).mul(0.1)));
-        void j; void joint;
+        // Sun-bleached street asphalt: aggregate, rubbered racing line, repair patches, tar seams, drains and manholes.
+        const lat = vUv.x, along = vUv.y, across = abs(lat), detail = float(1).sub(smoothstep(14, 46, dist));
+        const grain = hash2(floor(vUv.mul(vec2(24, 38)))).sub(0.5), mott = fbm2(vec2(lat.mul(0.22), along.mul(0.12)).add(vec2(7.1, 3.4))).sub(0.5);
+        const gx = across.sub(sin(along.mul(0.012)).mul(1.1)).div(2.6), groove = exp(gx.mul(gx).negate());
+        const gx2 = across.sub(sin(along.mul(0.008).add(1.4)).mul(1.8).add(1.2)).div(0.85), groove2 = exp(gx2.mul(gx2).negate());
+        L.mulAssign(float(1).sub(groove.mul(0.2)).sub(groove2.mul(0.12)).add(mott.mul(0.09)).sub(grain.mul(detail).mul(0.055)));
+        // Longitudinal seam and lightly polished outer lanes.
+        L.mulAssign(float(1).sub(smoothstep(6.15, 7.0, across).mul(0.07).add(smoothstep(5.35, 6.0, across).mul(0.06))));
+        // repaired strips: a subtly different tone bounded by dark tar lines
+        const pSeg = floor(along.div(41.0)), pF = fract(along.div(41.0)).mul(41.0);
+        const pC = hash2(vec2(pSeg, 7.7)).sub(0.5).mul(8.5), pW = hash2(vec2(pSeg, 3.1)).mul(2.4).add(0.9), pL = hash2(vec2(pSeg, 5.9)).mul(20).add(7);
+        const pOn = step(0.42, hash2(vec2(pSeg, 17.3))).mul(step(abs(lat.sub(pC)), pW)).mul(step(pF, pL));
+        const pTone = hash2(vec2(pSeg, 4.4)).sub(0.5).mul(0.17);
+        const pEdge = max(float(1).sub(smoothstep(0.025, 0.085, abs(abs(lat.sub(pC)).sub(pW)))), float(1).sub(smoothstep(0.025, 0.085, abs(pF.sub(pL)))));
+        L.mulAssign(float(1).add(pOn.mul(pTone))).mulAssign(float(1).sub(pOn.mul(pEdge).mul(0.42)));
+        // irregular tar crack wandering down the road
+        const cn = vnoise(vec2(lat.mul(1.15).add(along.mul(0.07)), along.mul(0.36)));
+        const crackOn = step(0.72, hash2(vec2(floor(along.div(31.0)), 2.2))).mul(float(1).sub(smoothstep(0.003, 0.016, abs(cn.sub(0.5)))));
+        L.mulAssign(float(1).sub(crackOn.mul(detail).mul(0.24)));
+        // expansion joints every 12 m, fading in the distance
+        const jw = fwidth(along).add(0.015), jn = abs(fract(along.div(12)).sub(0.5)).mul(12);
+        L.mulAssign(float(1).sub(float(1).sub(smoothstep(0.02, jw.add(0.03), jn)).mul(detail).mul(0.16)));
+        // drainage grates run beside the barriers each 28 m
+        const gPos = fract(along.div(28.0)).sub(0.5).mul(28.0);
+        const grate = step(abs(gPos), 0.46).mul(smoothstep(5.9, 6.02, across)).mul(float(1).sub(smoothstep(6.46, 6.58, across)));
+        const bars = step(0.32, fract(along.mul(3.1)));
+        L.assign(mix(L, mix(vec3(0.035, 0.04, 0.05), vec3(0.16, 0.17, 0.19), bars), grate.mul(0.88)));
+        // cast-iron manhole covers, one every 73 m or so
+        const mSeg = floor(along.div(73.0)), mS = fract(along.div(73.0)).mul(73.0);
+        const mX = lat.sub(hash2(vec2(mSeg, 9.3)).sub(0.5).mul(9.0)), mY = mS.sub(hash2(vec2(mSeg, 5.1)).mul(48).add(12));
+        const mr = length(vec2(mX, mY)), mOn = step(0.3, hash2(vec2(mSeg, 12.4)));
+        const cover = float(1).sub(smoothstep(0.34, 0.385, mr)), mRing = float(1).sub(smoothstep(0.25, 0.31, mr));
+        const mTone = mix(vec3(0.11, 0.12, 0.14), vec3(0.2, 0.21, 0.23), mRing.mul(0.6).add(step(0.5, fract(lat.mul(7)).add(fract(mS.mul(7)))).mul(0.25)));
+        L.assign(mix(L, mTone, cover.mul(mOn).mul(0.86)));
+        // oil drips and scorched rubber around the racing line
+        const stain = smoothstep(0.66, 0.85, vnoise(vec2(lat.mul(0.42), along.mul(0.31)))).mul(groove).mul(detail);
+        L.mulAssign(float(1).sub(stain.mul(0.22)));
         const tunnel = step(0.9, fSeed);
         L.assign(mix(L, L.mul(vec3(0.6, 0.64, 0.74)), tunnel));
+        // faint sky sheen on the asphalt at grazing angles
+        const viewT = normalize(cameraPosition.sub(W)), graze = pow(float(1).sub(clamp(viewT.y, 0, 1)), 4);
+        emission = emission.add(mix(look.fog1, look.sky.element(int(4)), 0.5).mul(graze).mul(mix(float(0.1), float(0.05), tunnel)));
         emission = emission.add(vec3(0.05, 0.058, 0.078).mul(tunnel).mul(float(0.55).add(look.lamp.mul(1.15))));
+      }
+      // Sun-baked terracotta tile courses on roofs, weathered plaster streaks on walls.
+      if (kind === 'plain') {
+        const roof = role.equal(int(ROLE.ROOF)).or(role.equal(int(ROLE.ROOF2)));
+        const rt = abs(fract(W.x.add(W.z).mul(0.62)).sub(0.5)).mul(2.0);
+        const rows = abs(fract(W.y.mul(0.82).add(W.x.add(W.z).mul(0.28))).sub(0.5)).mul(2.0);
+        const tile = max(smoothstep(0.86, 0.99, rt), smoothstep(0.84, 0.98, rows)).mul(roof.toFloat()).mul(float(1).sub(smoothstep(30, 120, dist)));
+        L.mulAssign(float(1).sub(tile.mul(0.16)));
+      }
+      if (kind === 'facade') {
+        const streak = vnoise(vec2(vUv.x.mul(0.65).add(fSeed.mul(17.0)), vUv.y.mul(0.12))).sub(0.5);
+        L.mulAssign(float(1).add(streak.mul(0.12)).mul(float(1).sub(smoothstep(0.35, 1.0, vUv.y.negate().div(12)).mul(0.08))));
       }
       const shf = sunlight(sh, kind !== 'facade' && kind !== 'flag');
       const lc = lightAt(W, N, shf, ao);
@@ -294,6 +348,25 @@ export function makeSurfaces(maps: Maps) {
       c.assign(c.add(S(0).mul(exp(a.negate().div(3.6)).mul(mix(float(0.55), float(0.15), night)))));
       const radius = mix(2.25, 1.5, night), disc = float(1).sub(smoothstep(radius.sub(0.14), radius.add(0.14), a));
       c.assign(mix(c, S(0).mul(1.05), disc));
+      // Wind-drawn cloud layers: high cirrus streak plus low cumulus, lit from the sun or moon side and drifting slowly.
+      const skyUp = max(D.y, float(0.06)), cuv = vec2(D.x.div(skyUp), D.z.div(skyUp)).mul(0.46);
+      const wind = vec2(look.time.mul(0.004), look.time.mul(0.0022)), drift = cuv.add(wind);
+      const cscale = vec2(1.35, 1.95);
+      const nLow = fbm2(drift.mul(cscale)), nFine = fbm2(drift.mul(cscale.mul(3.4)).add(vec2(27.3, 8.1)).sub(wind.mul(1.4)));
+      const streak = fbm2(vec2(drift.x.mul(0.55).add(drift.y.mul(0.24)), drift.y.mul(3.1)).add(vec2(13.7, 2.1)));
+      const cumulus = smoothstep(0.5, 0.64, nLow.mul(0.72).add(nFine.mul(0.28)));
+      const cirrus = smoothstep(0.55, 0.78, streak).mul(0.42);
+      const cover = clamp(max(cumulus, cirrus), 0, 1);
+      const sd = normalize(vec3(s.x, 0, s.z));
+      const nToward = fbm2(vec2(cuv.x.add(sd.x.mul(0.05)).add(wind.x), cuv.y.add(sd.z.mul(0.05)).add(wind.y)).mul(cscale));
+      const halo = exp(a.negate().div(22)).mul(mix(float(0.9), float(0.3), night));
+      const litCloud = clamp(nToward.sub(nLow).mul(4.2).add(0.5).add(halo.mul(0.5)).add(nFine.sub(0.5).mul(0.7)), 0, 1);
+      const cloudShade = mix(S(3), S(4), 0.62).mul(mix(float(0.88), float(0.44), night));
+      const cloudLit = mix(S(1), S(0), 0.68).mul(mix(float(1.06), float(0.58), night));
+      let cc = mix(cloudShade, cloudLit, litCloud).toVar();
+      cc.assign(mix(cc, cc.mul(vec3(1.05, 0.86, 0.76)), smoothstep(0.2, 0.02, D.y).mul(mix(float(0.4), float(0.1), night))));
+      const cloudFade = smoothstep(0.015, 0.08, D.y).mul(float(1).sub(smoothstep(0.55, 0.9, D.y).mul(0.25)));
+      c.assign(mix(c, cc, cover.mul(cloudFade).mul(mix(float(0.82), float(0.68), night))));
       const fogc = mix(look.fog1, look.fog0, smoothstep(-0.2, 0.95, cos(daz)));
       c.assign(mix(c, fogc, exp(max(el, 0).negate().div(2.2)).mul(0.8)));
       // Stars appear high over the sea after dark.
@@ -311,18 +384,42 @@ export function makeSurfaces(maps: Maps) {
     sea.fragmentNode = Fn(() => {
       const V = W.sub(cameraPosition), dist = length(V).toVar(), d = length(V.xz), dir = V.xz.div(max(d, 0.001)), s = normalize(look.disc.xz);
       const daz = atan(dir.x.mul(s.y).sub(dir.y.mul(s.x)), dot(dir, s)), lg = log2(max(d, 1)), S = (i: number) => look.sea.element(int(i));
-      const gr = pow(float(1).sub(clamp(V.y.negate().div(dist), 0, 1)), 5);
-      let c = mix(S(1), S(0), gr.mul(0.7)).toVar();
+      const gr = pow(float(1).sub(clamp(V.y.negate().div(dist), 0, 1)), 5), night = smoothstep(0.5, 0.85, look.lamp);
+      const t = look.time;
+      // Broad swells drifting across the bay, then reflected sky and sun/moon path.
+      const swA = vnoise(vec2(W.x.mul(0.045), W.z.mul(0.07)).add(vec2(t.mul(0.06), t.mul(-0.035))));
+      const swB = vnoise(vec2(W.x.mul(0.13), W.z.mul(0.17)).add(vec2(t.mul(-0.1), t.mul(0.085))).add(swA.mul(1.6)));
+      const swell = swA.mul(0.65).add(swB.mul(0.35)).sub(0.5);
+      let c = mix(S(1), S(0), gr.mul(0.7).add(0.04)).toVar();
+      c.assign(mix(c, S(0).mul(0.92), smoothstep(0.04, 0.26, swell).mul(0.22)));
+      c.assign(mix(c, S(1).mul(0.72), smoothstep(0.38, 0.72, swB).mul(0.24)));
       c.assign(mix(c, look.sky.element(int(2)).mul(0.85), gr.mul(0.42)));
+      // Wind wave highlights and troughs across the foreground.
+      const waveA = sin(W.x.mul(0.072).add(W.z.mul(0.19)).add(t.mul(1.15)).add(swA.mul(2.6)));
+      const waveB = sin(W.x.mul(0.23).sub(W.z.mul(0.12)).sub(t.mul(1.9)).add(swB.mul(2.2)));
+      const crest = smoothstep(0.55, 0.98, waveA.mul(0.62).add(waveB.mul(0.38))).mul(smoothstep(4.2, 7.6, lg));
+      c.assign(c.add(S(3).mul(crest).mul(mix(float(0.22), float(0.1), night))));
       // Log-distance wave bands: small dark troughs and broken glints that concentrate under the sun or moon.
-      const rows = lg.mul(15), r = floor(rows), fy = fract(rows), drift = look.time.mul(hash2(vec2(r, 9)).sub(0.5)).mul(0.35);
+      const rows = lg.mul(15), r = floor(rows), fy = fract(rows), drift = t.mul(hash2(vec2(r, 9)).sub(0.5)).mul(0.35);
       const cells = daz.mul(26).add(hash2(vec2(r, 3)).mul(9)).add(drift), id = floor(cells), fx = fract(cells), h = hash2(vec2(id, r)), h2 = hash2(vec2(id.add(31), r.add(7)));
       const len = mix(0.25, 0.95, h2).mul(0.5);
       const dash = float(1).sub(smoothstep(len.sub(0.02), len.add(0.02), abs(fx.sub(0.5)))).mul(float(1).sub(smoothstep(0.16, 0.24, abs(fy.sub(0.5)))));
-      const night = smoothstep(0.5, 0.85, look.lamp), path = exp(daz.div(mix(float(0.13), float(0.055), night)).pow(2).negate()), open = smoothstep(5.5, 8.2, lg);
-      c.assign(c.add(look.sky.element(int(1)).mul(path).mul(open).mul(0.35)));
+      const path = exp(daz.div(mix(float(0.13), float(0.055), night)).pow(2).negate()), open = smoothstep(5.5, 8.2, lg);
+      c.assign(c.add(look.sky.element(int(1)).mul(path).mul(open).mul(0.38)));
       c.assign(mix(c, look.sky.element(int(0)), dash.mul(step(h, float(0.02).add(path.mul(0.95).mul(open.mul(0.7).add(0.3))))).mul(0.85).mul(path)));
       c.assign(mix(c, S(3), dash.mul(step(h, 0.12)).mul(0.25)));
+      // Whitecaps gather on the larger crests under the sun path.
+      c.assign(mix(c, S(3).mul(1.08), crest.mul(smoothstep(0.7, 0.95, swB)).mul(mix(float(0.2), float(0.35), path))));
+      // Surf foams against the quay wall, the breakwater and the harbour lip.
+      const qz = W.z.sub(16.0), along = smoothstep(-242.0, -226.0, W.x).mul(float(1).sub(smoothstep(900.0, 920.0, W.x)));
+      const shore = along.mul(step(0.0, qz)).mul(float(1).sub(smoothstep(0.0, 26.0, qz)));
+      const lap = sin(qz.mul(0.92).sub(t.mul(1.7)).add(swB.mul(5.2))).mul(0.5).add(0.5);
+      const surf = smoothstep(0.55, 0.93, lap).mul(shore).mul(float(1).sub(smoothstep(5.0, 22.0, qz)).mul(0.72));
+      const lip = float(1).sub(smoothstep(0.15, 1.9, qz)).mul(along).mul(smoothstep(0.25, 0.8, sin(W.x.mul(0.47).add(t.mul(2.1))).mul(0.5).add(0.5)));
+      const bz = W.z.sub(214.5), bx = smoothstep(-22.0, -6.0, W.x).mul(float(1).sub(smoothstep(620.0, 638.0, W.x)));
+      const bshore = bx.mul(step(0.0, bz)).mul(float(1).sub(smoothstep(0.0, 16.0, bz)));
+      const bsurf = smoothstep(0.52, 0.92, sin(bz.mul(1.25).sub(t.mul(1.55)).add(swA.mul(5.5)))).mul(bshore).mul(float(1).sub(smoothstep(4.0, 15.0, bz)).mul(0.6));
+      c.assign(mix(c, S(3).mul(1.06), clamp(surf.add(lip.mul(0.55)).add(bsurf.mul(0.85)), 0, 1).mul(mix(float(0.72), float(0.5), night))));
       c.assign(mix(c, fogTint(W), float(1).sub(exp(dist.negate().div(look.fogD))).mul(0.8)));
       return vec4(enc(c), 1);
     })();

@@ -50,7 +50,7 @@ export class Builder {
       return Array.from({ length: seg }, (_, k) => { const q = (k / seg) * Math.PI * 2, c = Math.cos(q) * r, e = Math.sin(q) * r; return [p[0] + s.x * c + t.x * e, p[1] + s.y * c + t.y * e, p[2] + s.z * c + t.z * e] as V3; }); }), () => role, o);
   }
   /** Turned shape around the vertical: a list of [radius, height]. */
-  lathe(profile: [number, number][], role: (i: number) => number, seg = 12, o: Opt = {}) { this.loft(profile.map(([r, h]) => Array.from({ length: seg }, (_, k) => { const q = (-k / seg) * Math.PI * 2; return [Math.cos(q) * r, h, Math.sin(q) * r] as V3; })), role, o); }
+  lathe(profile: [number, number][], role: (i: number, seg: number) => number, seg = 12, o: Opt = {}) { this.loft(profile.map(([r, h]) => Array.from({ length: seg }, (_, k) => { const q = (-k / seg) * Math.PI * 2; return [Math.cos(q) * r, h, Math.sin(q) * r] as V3; })), role, o); }
   blob(x: number, y: number, z: number, rx: number, ry: number, rz: number, role: number, seg = 10, rows = 6, o: Opt = {}) {
     this.at(x, y, z); this.push(new THREE.Matrix4().makeScale(rx, ry, rz)); this.lathe(Array.from({ length: rows + 1 }, (_, i) => { const a = -Math.PI / 2 + (i / rows) * Math.PI; return [Math.max(1e-4, Math.cos(a)), Math.sin(a)] as [number, number]; }), () => role, seg, o); this.pop(); this.pop();
   }
