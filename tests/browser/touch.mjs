@@ -24,13 +24,13 @@ for (const [name, width, height] of layouts) {
   ok(`${name}: tap starts the race and shows the pads`, st.running && st.race && st.pad === 'block', st);
   await page.waitForFunction(() => window.saltline.session.phase === 'drive', null, { timeout: 15000 });
   await page.evaluate(() => { window.saltline.state.auto = false; });
-  const boxes = await page.evaluate(() => { const r = (sel) => { const e = document.querySelector(sel); const b = e?.getBoundingClientRect(); return b && b.width && b.height ? { x: b.x, y: b.y, width: b.width, height: b.height } : null; }; return { mini: r('.tmini'), tl: r('.tl'), tc: r('.tc.pos'), tr: r('.tr'), dash: r('.hud .dash'), steer: r('.tsteer'), pedals: r('.tpedals') }; });
+  const boxes = await page.evaluate(() => { const r = (sel) => { const e = document.querySelector(sel); const b = e?.getBoundingClientRect(); return b && b.width && b.height ? { x: b.x, y: b.y, width: b.width, height: b.height } : null; }; return { mini: r('.tmini'), tl: r('.tl'), tc: r('.tc.pos'), tr: r('.tr'), dash: r('.hud .dash'), steer: r('.tsteer'), pedals: r('.tpedals'), ers: r('.ters') }; });
   const names = Object.keys(boxes), out = names.filter((k) => boxes[k] && (boxes[k].x < -.5 || boxes[k].y < -.5 || boxes[k].x + boxes[k].width > width + .5 || boxes[k].y + boxes[k].height > height + .5));
-  const hits = [['mini', 'tl'], ['mini', 'tc'], ['mini', 'tr'], ['mini', 'dash'], ['mini', 'steer'], ['mini', 'pedals'], ['steer', 'pedals'], ['steer', 'dash'], ['pedals', 'dash']].filter(([a, b]) => overlap(boxes[a], boxes[b]));
-  const targets = await page.evaluate(() => [...document.querySelectorAll('.tmini button')].map((b) => { const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
+  const hits = [['mini', 'tl'], ['mini', 'tc'], ['mini', 'tr'], ['mini', 'dash'], ['mini', 'steer'], ['mini', 'pedals'], ['steer', 'pedals'], ['steer', 'dash'], ['pedals', 'dash'], ['ers', 'mini'], ['ers', 'pedals'], ['ers', 'dash'], ['ers', 'tr']].filter(([a, b]) => overlap(boxes[a], boxes[b]));
+  const targets = await page.evaluate(() => [...document.querySelectorAll('.tmini button, .tboost')].map((b) => { const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
   ok(`${name}: pads and mini buttons do not overlap the HUD or leave the screen`, !out.length && !hits.length && targets.every((t) => t.w >= 44 && t.h >= 34), { out, hits, boxes, targets });
-  // throttle, then steer and throttle together
-  const gas = await page.locator('.tgas').boundingBox(), left = await page.locator('.tleft').boundingBox();
+  // throttle, then steer and throttle together, then add ERS boost
+  const gas = await page.locator('.tgas').boundingBox(), left = await page.locator('.tleft').boundingBox(), boostBtn = await page.locator('.tboost').boundingBox();
   const touch = (sel, type, id, b) => page.dispatchEvent(sel, type, { pointerId: id, pointerType: 'touch', isPrimary: id < 13, bubbles: true, cancelable: true, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 });
   await touch('.tgas', 'pointerdown', 11, gas); await page.waitForTimeout(700);
   let d = await page.evaluate(() => ({ th: +window.saltline.input().throttle.toFixed(2), kmh: Math.round(window.saltline.session.player.kmh), down: document.querySelectorAll('.touchpad button.down').length }));
@@ -38,7 +38,15 @@ for (const [name, width, height] of layouts) {
   await touch('.tleft', 'pointerdown', 12, left); await page.waitForTimeout(450);
   d = await page.evaluate(() => ({ th: +window.saltline.input().throttle.toFixed(2), steer: +window.saltline.input().steer.toFixed(2), down: document.querySelectorAll('.touchpad button.down').length }));
   ok(`${name}: steering works alongside GAS (multi-touch)`, d.th > 0.9 && d.steer > 0.2 && d.down === 2, d);
-  await touch('.tleft', 'pointerup', 12, left); await touch('.tgas', 'pointerup', 11, gas); await page.waitForTimeout(180);
+  await touch('.tboost', 'pointerdown', 13, boostBtn); await page.waitForTimeout(400);
+  d = await page.evaluate(() => ({ boost: window.saltline.input().boost, ers: window.saltline.session.player.ers, down: document.querySelectorAll('.touchpad button.down').length }));
+  ok(`${name}: ERS button boosts alongside pedals and drains the battery`, d.boost === true && d.ers < 0.95 && d.down === 3, d);
+  await touch('.tboost', 'pointerup', 13, boostBtn);
+  await page.waitForTimeout(90);
+  d = await page.evaluate(() => ({ boost: window.saltline.input().boost, down: document.querySelectorAll('.touchpad button.down').length }));
+  ok(`${name}: releasing ERS stops boosting without releasing pedals`, d.boost === false && d.down === 2, d);
+  await touch('.tleft', 'pointerup', 12, left); await touch('.tgas', 'pointerup', 11, gas);
+  await page.waitForFunction(() => window.saltline.input().throttle === 0 && window.saltline.input().steer === 0, null, { timeout: 5000 }).catch(() => {});
   d = await page.evaluate(() => ({ th: window.saltline.input().throttle, steer: window.saltline.input().steer, down: document.querySelectorAll('.touchpad button.down').length, active: document.querySelectorAll('.touchpad button[data-hold]').length }));
   ok(`${name}: releasing both pads clears throttle, steering and highlights`, d.th === 0 && d.steer === 0 && d.down === 0, d);
   // mini buttons: camera, pause, carry on

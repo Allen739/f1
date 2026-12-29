@@ -5,8 +5,10 @@ import type { RacingLine } from '../track/line.ts';
 
 /** Follows the racing line through the same controls a player has. */
 export class Driver {
-  speedCap = Infinity; pace = 1; offset = 0; private i = 0; readonly out: Controls = { steer: 0, throttle: 0, brake: 0 };
+  speedCap = Infinity; pace = 1; offset = 0; private i = 0; readonly out: Controls = { steer: 0, throttle: 0, brake: 0, boost: false };
   readonly circuit: Circuit; readonly line: RacingLine;
+  /** Optional traffic awareness for the automatic player (rivals already get this from the race rules). */
+  traffic?: () => Car[];
   constructor(circuit: Circuit, line: RacingLine) { this.circuit = circuit; this.line = line; }
   reset() { this.i = 0; this.speedCap = Infinity; }
   drive(car: Car, dt: number): Controls {
@@ -20,6 +22,16 @@ export class Driver {
     this.out.throttle = clamp(gap * 0.55 + 0.35 + this.i) * (gap < -0.6 ? 0 : 1); this.out.brake = gap < -0.5 ? clamp((-gap - 0.5) * 0.42) : 0;
     // ease off if the driven wheels are spinning or the car is sliding
     this.out.throttle *= clamp(1.6 - ((car.rho[2] * car.load[2] + car.rho[3] * car.load[3]) / (car.load[2] + car.load[3] + 1)) * 0.75, 0.12, 1);
+    // ERS: deploy on the straights while the battery has charge, then harvest it back under braking.
+    // Never boost into the back of a car that is directly ahead in the same lane.
+    const bend = Math.max(Math.abs(c.at(l.k, s + 10 + v * 0.3)), Math.abs(c.at(l.k, s + 28 + v * 0.7)));
+    let clear = true, L = c.length;
+    for (const other of this.traffic?.() ?? []) {
+      if (other === car) continue;
+      let d = other.centre.s - s; d -= Math.round(d / L) * L;
+      if (d > 0 && d < 16 + Math.max(0, car.vx - other.vx) * 0.8 && Math.abs(other.centre.lat - car.centre.lat) < 3.4) { clear = false; break; }
+    }
+    this.out.boost = clear && car.ers > 0.08 && v > 14 && this.out.throttle > 0.65 && bend < 0.0055 && this.speedCap > v + 1;
     return this.out;
   }
 }

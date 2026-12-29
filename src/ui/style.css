@@ -64,6 +64,12 @@ body { font: italic 700 calc(var(--u) * 2.4)/1 'Liberation Sans Narrow', 'Arial 
 .speed b { font-size: calc(var(--u) * 10.4); letter-spacing: -.02em; min-width: 1.4em; text-align: right; font-weight: 700; }
 .speed span { font-size: calc(var(--u) * 2.1); margin-left: calc(var(--u) * .5); color: var(--muted); font-style: normal; font-weight: 600; }
 .gear { position: absolute; left: calc(var(--u) * 1.1); top: calc(var(--u) * 1.25); width: calc(var(--u) * 7.1); height: calc(var(--u) * 7.1); display: grid; place-items: center; padding-top: calc(var(--u) * .6); box-sizing: border-box; background: var(--red) !important; color: #160e0c !important; border: 0 !important; font-size: calc(var(--u) * 6); font-weight: 700; }
+.ers { position: absolute; left: calc(var(--u) * 1.1); bottom: calc(var(--u) * 2.2); width: calc(var(--u) * 7.1); height: calc(var(--u) * 1.15); background: rgba(255, 255, 255, .12); overflow: visible; }
+.ers i { position: absolute; inset: 0; background: var(--mint); transform-origin: 0 50%; }
+.ers em { position: absolute; left: 0; top: calc(var(--u) * -1.6); font: 700 calc(var(--u) * 1.35)/1 'Liberation Sans Narrow', 'Arial Narrow', sans-serif; letter-spacing: .1em; color: var(--muted); font-style: normal; }
+.ers.deploy i { background: var(--yellow); }
+.ers.low i { background: var(--red); }
+.ers.low em { color: var(--orange); }
 .revs { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 1.7); background: rgba(255, 255, 255, .1); overflow: hidden; -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 4.5%, transparent 4.5% 5%); mask-image: repeating-linear-gradient(90deg, #000 0 4.5%, transparent 4.5% 5%); }
 .revs i { position: absolute; inset: 0; background: var(--mint); transform-origin: 0 50%; }
 .revs i.warm { background: var(--yellow); }
@@ -99,7 +105,7 @@ body { font: italic 700 calc(var(--u) * 2.4)/1 'Liberation Sans Narrow', 'Arial 
 .meter:empty { display: none; }
 
 /* Each moving part is its own small layer, so a ticking number never repaints the rest. */
-.tl, .tr, .tc, .bl, .br, .lights, .toasts, .tow, .clock, .revs i, .pedals i, .dot, .speed b, .gear { will-change: transform; }
+.tl, .tr, .tc, .bl, .br, .lights, .toasts, .tow, .clock, .revs i, .ers i, .pedals i, .dot, .speed b, .gear { will-change: transform; }
 .clock, .gear { contain: layout paint; }
 
 /* ---- menus: F1 broadcast title cards, dark glass over the white city */
@@ -248,6 +254,9 @@ body.touch .touchpad { display: block; }
 .tpedals .tgas.down { background: var(--mint); color: #10211f; }
 .tpedals .tbrake { background: rgba(68, 22, 20, .82); border-color: #ff877788; color: #ffb4a8; }
 .tpedals .tbrake.down { background: var(--red); color: #140e0c; }
+.ters { --ts: clamp(52px, 17vmin, 112px); position: absolute; right: max(3vw, env(safe-area-inset-right)); bottom: calc(max(3vh, env(safe-area-inset-bottom)) + var(--ts) * 1.5); }
+.ters button { width: calc(var(--ts) * 1.02); height: calc(var(--ts) * .62); font-size: calc(var(--ts) * .24); border-radius: calc(var(--u) * 1.8); background: rgba(58, 46, 16, .82); border-color: #f7c04a88; color: var(--yellow); }
+.ters button.down { background: var(--yellow); color: #1c1405; border-color: transparent; }
 .tmini { position: absolute; right: max(3vw, env(safe-area-inset-right)); top: calc(var(--u) * 24.5); display: flex; gap: calc(var(--u) * .8); }
 .tmini button { min-width: clamp(44px, calc(var(--u) * 10), 62px); height: clamp(34px, calc(var(--u) * 7.6), 44px); font: 600 clamp(11px, calc(var(--u) * 2.2), 14px)/1 Arial, sans-serif; padding: 0 calc(var(--u) * 1.2); border-width: 1px; }
 body.touch .hud .bl { display: none; }

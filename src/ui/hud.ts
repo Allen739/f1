@@ -12,6 +12,7 @@ type Live = { el: HTMLElement; born: number; life: number };
 export class Hud {
   readonly root = el('hud'); private t: Record<string, Txt> = {}; private q = (s: string) => this.root.querySelector(s) as HTMLElement; private map: { x: (v: number) => number; y: (v: number) => number };
   private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private rivals: HTMLElement[] = []; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private bars: Bar[]; private mapH: number; private revClass = ''; private lampsOn = -1;
+  private ersBox: HTMLElement; private ersClass = ''; private ersSay = '';
   private fast = 0; private slow = 0; private clock = 0; private toasts: Live[] = []; private mapBox: HTMLElement;
 
   constructor(circuit: Circuit, parent: HTMLElement) {
@@ -23,11 +24,12 @@ export class Hud {
       <div class="tc box pos none"><b data-t="pos">1</b><span>/8</span><i>POS</i></div>
       <div class="tr"><div class="box clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="box delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="damage" data-t="damage" role="status"></div></div>
       <div class="bl box"><svg viewBox="0 0 320 ${H.toFixed(2)}" aria-hidden="true"><path d="${d}Z" class="edge"/><path d="${d}Z" class="road"/><path d="M${sx} ${sy - 8}V${sy + 8}" class="line"/></svg>${rivals}<div class="dot spar"></div><div class="dot you"></div></div>
-      <div class="br"><div class="tyres" role="group" aria-label="Tyre temperatures">${'<i></i>'.repeat(4)}</div><div class="pedals"><i class="th" title="Throttle"></i><i class="bk" title="Brake"></i></div><div class="box dash"><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="revs"><i></i></div></div></div>
+      <div class="br"><div class="tyres" role="group" aria-label="Tyre temperatures">${'<i></i>'.repeat(4)}</div><div class="pedals"><i class="th" title="Throttle"></i><i class="bk" title="Brake"></i></div><div class="box dash"><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="ers" role="meter" aria-label="ERS battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="ERS 100 percent"><i></i><em>ERS</em></div><div class="revs"><i></i></div></div></div>
       <div class="spotter" aria-hidden="true"><i></i><i></i></div>
       <div class="next-turn" data-t="next"></div>
       <div class="lights" aria-label="Start lights">${'<i></i>'.repeat(5)}</div><div class="toasts" aria-live="polite" aria-atomic="false"></div><div class="tow">SLIPSTREAM</div><div class="meter" data-t="meter" aria-hidden="true"></div>`;
-    this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e))); this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = [...this.root.querySelectorAll<HTMLElement>('.lights i')]; this.tyres = [...this.root.querySelectorAll<HTMLElement>('.tyres i')]; this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.mapBox = this.q('.bl'); this.bars = [new Bar(this.q('.th'), 'Y'), new Bar(this.q('.bk'), 'Y'), new Bar(this.rev, 'X')];
+    this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e))); this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = [...this.root.querySelectorAll<HTMLElement>('.lights i')]; this.tyres = [...this.root.querySelectorAll<HTMLElement>('.tyres i')]; this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.mapBox = this.q('.bl'); this.ersBox = this.q('.ers');
+    this.bars = [new Bar(this.q('.th'), 'Y'), new Bar(this.q('.bk'), 'Y'), new Bar(this.rev, 'X'), new Bar(this.q('.ers i'), 'X')];
     this.rivals = [...this.root.querySelectorAll<HTMLElement>('.dot.rival')];
     for (let i = 0; i < 4; i++) { this.tyres[i].setAttribute('role', 'img'); this.tyres[i].setAttribute('aria-label', `${TYRE_NAMES[i]} tyre: cool`); }
     // The map is drawn in a fixed 320-unit-wide box; keep its aspect ratio exactly so markers stay on the road.
@@ -46,7 +48,8 @@ export class Hud {
     if (alert) alert += s.player.engineFailed ? ' · R = RECOVER +3s' : ' · R = REPAIR +3s';
     this.t.damage.set(alert);
     this.clock += dt;
-    const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.bars[2].set(rev); this.bars[0].set(throttle); this.bars[1].set(brake); const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
+    const p = s.player, rev = Math.max(0, Math.min(1, (s.revs - 4000) / 8000)); this.bars[2].set(rev); this.bars[0].set(throttle); this.bars[1].set(brake); this.bars[3].set(p.ers); const hot = rev > 0.95 ? 'hot' : rev > 0.86 ? 'warm' : ''; if (hot !== this.revClass) { this.rev.className = this.revClass = hot; }
+    const ersState = p.boost > 0.25 ? 'deploy' : p.ers < 0.15 ? 'low' : ''; if (ersState !== this.ersClass) { this.ersClass = ersState; this.ersBox.className = ersState ? `ers ${ersState}` : 'ers'; }
     // Text changes are the expensive part, so they run on fixed timers rather than once per drawn frame.
     this.fast += dt; if (this.fast >= 1 / 30) {
       this.fast %= 1 / 30;
@@ -57,6 +60,8 @@ export class Hud {
     }
     this.slow += dt; if (this.slow < 0.09) return; this.slow = 0;
     this.t.lap.set(String(s.raceOn ? Math.min(s.raceLaps, s.lap + 1) : s.lap + 1)); this.t.lapLabel.set(s.raceOn ? `of ${s.raceLaps}` : 'LAP');
+    const ersNow = Math.round(p.ers * 100), ersText = ersNow === 100 && p.boost <= 0.25 ? 'ERS 100 percent' : `ERS ${ersNow} percent${p.boost > 0.25 ? ', deploying' : p.ers < 0.15 ? ', low' : ''}`;
+    if (ersText !== this.ersSay) { this.ersSay = ersText; this.ersBox.setAttribute('aria-valuenow', String(ersNow)); this.ersBox.setAttribute('aria-valuetext', ersText); }
     this.t.best.set(s.best ? formatTime(s.best.time) : '–:––.–––'); const last = s.laps.at(-1); this.t.last.set(last ? formatTime(last.time) : '–:––.–––');
     const d = s.delta, de = this.q('.delta'); this.t.delta.set(d === null ? '' : `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); de.classList.toggle('good', d !== null && d <= 0); de.classList.toggle('none', d === null);
     const showSpar = s.sparOn && !s.raceOn && s.phase === 'drive', showRaceGap = s.raceOn && s.phase === 'drive';

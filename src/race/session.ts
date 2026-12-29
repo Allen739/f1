@@ -43,6 +43,7 @@ export class Session {
   constructor(circuit: Circuit, record: SavedBest | null = null) {
     this.circuit = circuit; const line = racingLine(circuit, defaultPace); this.line = line;
     this.player = new Car(circuit); this.spar = new Car(circuit); this.robot = new Driver(circuit, line); this.pilot = new Driver(circuit, line); this.pilot.pace = 0.95;
+    this.pilot.traffic = () => (this.raceOn ? this.active : []);
     this.trace = new Float32Array(Math.ceil(circuit.length / 5) + 2);
     if (record) { this.allTime = record.lap; this.allTimeTrace = record.trace; }
     this.grid();

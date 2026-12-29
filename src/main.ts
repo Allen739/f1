@@ -366,7 +366,7 @@ function frame(dt: number, draw = true) {
       rpm: session.phase === 'grid' ? session.revs : p.rpm, throttle: c.throttle, brake: c.brake, speed: p.speed, gear: p.gear,
       rho: Math.max(...p.rho), slide: Math.max(...p.slide), wake: p.wake, kerb: p.hit.kerb, wall, bump,
       tunnel: circuit.tunnel[p.centre.index] ? 1 : 0, raceOn: session.raceOn, paused: !running,
-      engine: p.engine, cooling: p.cooling,
+      engine: p.engine, cooling: p.cooling, boost: p.boost,
     }, running ? dt : 0);
   }
   if (running) {

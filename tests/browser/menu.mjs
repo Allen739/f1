@@ -38,8 +38,9 @@ let inside = true;
 for (let i = 0; i < 22; i++) { await key('Tab'); if (!(await ev(() => !!document.activeElement?.closest('.menu')))) inside = false; }
 ok('Tab never leaves the dialog', inside); await page.keyboard.press('Shift+Tab'); ok('Shift+Tab stays in too', await ev(() => !!document.activeElement?.closest('.menu')));
 await ev(() => document.querySelector('[data-k="controls"] summary').focus()); await key('Enter'); await wait(80);
-a = await ev(() => ({ open: document.querySelector('[data-k="controls"]').open, focus: document.activeElement?.tagName, running: window.saltline.isRunning() }));
+a = await ev(() => ({ open: document.querySelector('[data-k="controls"]').open, focus: document.activeElement?.tagName, running: window.saltline.isRunning(), ers: document.querySelector('[data-k="controls"]')?.textContent.includes('ERS boost'), bind: document.querySelector('[data-bind="boost"]')?.textContent.trim(), bindLabel: document.querySelector('[data-bind="boost"]')?.getAttribute('aria-label') }));
 ok('Enter on a summary opens it instead of starting the game', a.open && a.focus === 'SUMMARY' && !a.running, a);
+ok('controls list ERS boost and the gamepad default binds it to L3', a.ers && a.bind === 'ERS boost: L3' && a.bindLabel === 'ERS boost button: L3', a);
 await ev(() => document.querySelector('[data-k="tune"] summary').focus()); await key('Enter'); await wait(80);
 a = await ev(() => ({ open: document.querySelector('[data-k="tune"]').open, ctrl: document.querySelector('[data-k="controls"]').open })); ok('second section opens, first stays open', a.open && a.ctrl, a);
 await ev(() => document.querySelector('[data-toggle="aidsSteering"]').focus()); await key('Enter'); await wait(100);

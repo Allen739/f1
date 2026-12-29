@@ -3,7 +3,7 @@ import type { View } from '../render/cameras.ts';
 import { DEFAULT_VENUE_ID, isVenueId } from '../track/venues.ts';
 
 /** Gamepad buttons the player may want to change. Menu buttons and pedals stay fixed so there is always a way back. */
-export type PadBindings = { lookBack: number; camera: number; recover: number; aids: number; restart: number };
+export type PadBindings = { lookBack: number; camera: number; recover: number; aids: number; restart: number; boost: number };
 export type Settings = {
   light: 'Cycle' | 'Sunset' | 'Night' | 'Day'; difficulty: 'Club' | 'Pro' | 'Elite'; quality: string; view: View; aids: Aids; spar: boolean; meter: boolean;
   /** Steering response multiplier, 0.5 gentle to 1.8 sharp. 1 is the tuned default. */
@@ -14,11 +14,11 @@ export type Settings = {
 export const SETTINGS_KEY = 'aftergrid';
 /** Older builds saved under the working title; read it once, then save under the new key. */
 export const LEGACY_SETTINGS_KEY = 'saltline';
-export const DEFAULT_PAD: PadBindings = { lookBack: 11, camera: 3, recover: 1, aids: 2, restart: 8 };
+export const DEFAULT_PAD: PadBindings = { lookBack: 11, camera: 3, recover: 1, aids: 2, restart: 8, boost: 10 };
 export const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→', 'Home'];
 export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
   { key: 'lookBack', name: 'Look behind' }, { key: 'camera', name: 'Camera' }, { key: 'recover', name: 'Recover' },
-  { key: 'aids', name: 'Driving help' }, { key: 'restart', name: 'Restart' },
+  { key: 'aids', name: 'Driving help' }, { key: 'restart', name: 'Restart' }, { key: 'boost', name: 'ERS boost' },
 ];
 
 export const defaultSettings = (): Settings => ({

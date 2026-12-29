@@ -5,14 +5,14 @@ import type { Settings } from './settings.ts';
 import type { TouchState } from './touch.ts';
 
 export type Action = 'light' | 'difficulty' | 'start' | 'pause' | 'camera' | 'recover' | 'restart' | 'aids' | 'meter' | 'spar' | 'quality' | 'race' | 'title' | 'venue';
-const KEYS: Record<string, string> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake', KeyE: 'up', ShiftLeft: 'up', KeyQ: 'down', ControlLeft: 'down', KeyB: 'back' };
+const KEYS: Record<string, string> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake', KeyE: 'up', ShiftLeft: 'up', KeyQ: 'down', ControlLeft: 'down', KeyB: 'back', KeyX: 'boost' };
 const ACTIONS: Record<string, Action> = { Enter: 'start', Escape: 'pause', KeyP: 'pause', KeyC: 'camera', KeyR: 'recover', KeyH: 'aids', KeyF: 'meter', KeyT: 'spar', KeyG: 'quality', KeyV: 'venue' };
 const HOLD_RESTART = 550;
 const FOCUSABLE = '.menu button:not([disabled]), .menu input, .menu summary';
 
 /** Keyboard and gamepad, turned into the same smooth controls. Whichever was touched last is in charge. */
 export class Input {
-  readonly controls: Controls = { steer: 0, throttle: 0, brake: 0, gearUp: false, gearDown: false }; lookBack = false; device: 'keys' | 'pad' = 'keys'; touch: TouchState = { left: false, right: false, gas: false, brake: false };
+  readonly controls: Controls = { steer: 0, throttle: 0, brake: 0, gearUp: false, gearDown: false, boost: false }; lookBack = false; device: 'keys' | 'pad' = 'keys'; touch: TouchState = { left: false, right: false, gas: false, brake: false, boost: false };
   menuOpen = false; capture: ((button: number) => void) | null = null;
   private down = new Set<string>(); private taps = new Set<string>(); private padWas: boolean[] = []; private readonly on: (a: Action) => void; private readonly settings: Settings; private lastRumble = -1e9; private pad: Gamepad | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null; private stickX = 0; private stickY = 0;
@@ -44,7 +44,7 @@ export class Input {
     addEventListener('blur', () => { this.clearRestart(); this.down.clear(); this.taps.clear(); this.on('pause'); });
   }
   private clearRestart() { if (this.restartTimer !== null) { clearTimeout(this.restartTimer); this.restartTimer = null; } }
-  clear() { this.down.clear(); this.taps.clear(); this.clearRestart(); }
+  clear() { this.down.clear(); this.taps.clear(); this.clearRestart(); this.controls.boost = false; }
   private nav(dir: number) {
     const list = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
     if (!list.length) return; const at = list.indexOf(document.activeElement as HTMLElement);
@@ -82,14 +82,16 @@ export class Input {
   /** Once per physics step, so ramps feel the same at any frame rate. */
   step(dt: number, kmh: number) {
     const c = this.controls, has = (k: string) => this.down.has(k) || this.taps.has(k), t = this.touch;
-    if (t.left || t.right || t.gas || t.brake) this.device = 'keys';
+    if (t.left || t.right || t.gas || t.brake || t.boost) this.device = 'keys';
     if (this.device === 'pad' && this.pad) {
       const dead = this.settings.deadzone, x = this.pad.axes[0] ?? 0, m = clamp((Math.abs(x) - dead) / (0.97 - dead), 0, 1);
       c.steer = clamp(-Math.sign(x) * m ** 1.55 * this.settings.sensitivity, -1, 1);
       const th = this.pad.buttons[7]?.value ?? 0, br = this.pad.buttons[6]?.value ?? 0;
       c.throttle = clamp((th - 0.03) / 0.94, 0, 1); c.brake = clamp((br - 0.03) / 0.94, 0, 1);
+      c.boost = !!this.pad.buttons[this.settings.pad.boost]?.pressed;
     } else {
       rampKeys(c, { left: has('left') || t.left, right: has('right') || t.right, gas: has('gas') || t.gas, brake: has('brake') || t.brake }, kmh, dt, this.settings.sensitivity);
+      c.boost = has('boost') || t.boost;
     }
     c.gearUp = this.taps.has('up'); c.gearDown = this.taps.has('down'); this.taps.clear();
   }

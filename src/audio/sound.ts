@@ -6,7 +6,7 @@
 export type SoundFrame = {
   rpm: number; throttle: number; brake: number; speed: number; gear: number;
   rho: number; slide: number; wake: number; kerb: number; wall: number; bump: number;
-  tunnel: number; raceOn: boolean; paused: boolean; engine: number; cooling: number;
+  tunnel: number; raceOn: boolean; paused: boolean; engine: number; cooling: number; boost: number;
 };
 export type SoundStatus = { supported: boolean; unlocked: boolean; state: string; muted: boolean; paused: boolean };
 
@@ -15,7 +15,8 @@ const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / 
 
 export class Sound {
   private ctx: AudioContext | null = null; private master!: GainNode; private sfx!: GainNode;
-  private osc: OscillatorNode[] = []; private engFilter!: BiquadFilterNode; private engGain!: GainNode;
+  private osc: OscillatorNode[] = []; private ersOsc: OscillatorNode[] = []; private ersFilter!: BiquadFilterNode; private ersGain!: GainNode;
+  private engFilter!: BiquadFilterNode; private engGain!: GainNode;
   private scrubGain!: GainNode; private scrubFilter!: BiquadFilterNode; private windGain!: GainNode; private windFilter!: BiquadFilterNode;
   private kerbGain!: GainNode; private crowdGain!: GainNode; private echoGain!: GainNode; private echo!: DelayNode; private hissGain!: GainNode;
   private muted = false; private paused = true; private lastWall = -9; private lastBump = -9; private lastCue = -9;
@@ -63,6 +64,13 @@ export class Sound {
       const o = c.createOscillator(); o.type = type; o.frequency.value = 110 * mult; const g = this.gain(c, vol);
       o.connect(g); g.connect(eng); o.start(); this.osc.push(o);
     }
+    // ---- MGU-K electric whine under acceleration
+    this.ersFilter = this.filter(c, 'bandpass', 1300, 1.4); this.ersGain = this.gain(c, 0.0001);
+    this.ersFilter.connect(this.ersGain); this.ersGain.connect(this.master);
+    for (const [type, mult, vol] of [['sawtooth', 1, 0.6], ['triangle', 1.5, 0.4]] as const) {
+      const o = c.createOscillator(), g = this.gain(c, vol); o.type = type; o.frequency.value = 880 * mult;
+      o.connect(g); g.connect(this.ersFilter); o.start(); this.ersOsc.push(o);
+    }
     // ---- tyres, wind / slipstream, kerb rumble, crowd bed
     const chain = (type: BiquadFilterType, freq: number, q: number, vol: number) => { const src = this.noise(c), f = this.filter(c, type, freq, q), g = this.gain(c, vol); src.connect(f); f.connect(g); g.connect(this.master); return { f, g }; };
     const scrub = chain('bandpass', 1000, 1.8, 0); this.scrubFilter = scrub.f; this.scrubGain = scrub.g;
@@ -88,6 +96,11 @@ export class Sound {
     const health = failed ? 0.035 : 1 - 0.55 * engine;
     const engVol = quiet ? 0 : (0.09 + 0.19 * thr + 0.07 * smooth(2500, 11500, rpm)) * (f.gear < 0 ? 0.85 : 1) * health;
     this.engGain.gain.setTargetAtTime(engVol, now, 0.03);
+    // MGU-K: a clean, rising electric note while the battery is deploying
+    const boost = clamp(f.boost, 0, 1);
+    for (let i = 0; i < this.ersOsc.length; i++) this.ersOsc[i].frequency.setTargetAtTime(clamp((560 + rpm * 0.16 + speed * 8) * (i ? 1.5 : 1), 380, 3600), now, 0.04);
+    this.ersFilter.frequency.setTargetAtTime(clamp(850 + rpm * 0.13 + speed * 6, 700, 3200), now, 0.05);
+    this.ersGain.gain.setTargetAtTime(quiet ? 0 : boost * (0.03 + 0.045 * thr) * health, now, 0.025);
     // coolant boiling off gives a thin hiss under the engine note
     this.hissGain.gain.setTargetAtTime(quiet ? 0 : clamp((f.cooling - 0.4) * 0.28, 0, 0.2) * (0.35 + 0.65 * smooth(3, 36, speed)), now, 0.11);
     // tunnel echo builds up as they go under the roof
@@ -152,5 +165,5 @@ export class Sound {
     src.connect(f); f.connect(ng); ng.connect(this.master); src.start(now);
   }
   /** Free the audio graph when tearing down (not used in normal play). */
-  dispose() { try { this.osc.forEach((o) => o.stop()); void this.ctx?.close(); } catch { /* already closed */ } this.ctx = null; }
+  dispose() { try { [...this.osc, ...this.ersOsc].forEach((o) => o.stop()); void this.ctx?.close(); } catch { /* already closed */ } this.ctx = null; }
 }

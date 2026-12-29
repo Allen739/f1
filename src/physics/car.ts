@@ -4,7 +4,7 @@ import { Ground, makeContact, probe, type Contact } from '../track/surface.ts';
 import { CAR, type CarSpec } from './params.ts';
 import { gripCurve, muAt } from './tyre.ts';
 
-export type Controls = { steer: number; throttle: number; brake: number; gearUp?: boolean; gearDown?: boolean };
+export type Controls = { steer: number; throttle: number; brake: number; gearUp?: boolean; gearDown?: boolean; boost?: boolean };
 export type Aids = { steering: boolean; traction: boolean; abs: boolean; autoGears: boolean };
 export const AIDS_ON: Aids = { steering: true, traction: true, abs: true, autoGears: true };
 export const AIDS_OFF: Aids = { steering: false, traction: false, abs: false, autoGears: false };
@@ -19,6 +19,12 @@ export type CarEvent = { kind: PartKey | 'engine' | 'cooling' | 'gearbox'; text:
 const G = 9.81, SUB = 2;
 /** Fixed physics step. The game never passes anything else. */
 export const STEP = 1 / 120;
+/** MGU-K ERS: 120 kW of deployment, battery as a 0..1 state of charge that refills off throttle. */
+export const ERS_POWER = 120e3;
+export const ERS_DRAIN = 0.3;
+export const ERS_REGEN_BRAKE = 0.42;
+export const ERS_REGEN_COAST = 0.08;
+export const ERS_HARVEST = 0.025;
 
 /** Everything that has to be blended between two physics steps to draw a smooth frame. */
 export type Pose = { x: number; y: number; h: number; heading: number; pitch: number; roll: number; steer: number; wheelH: Float64Array; spin: Float64Array };
@@ -49,6 +55,8 @@ export class Car {
   engine = 0; gearbox = 0; cooling = 0;
   /** Steering pull caused by asymmetric corner damage, in radians. */
   pull = 0;
+  /** ERS battery, 0 (empty) to 1 (full), and the smoothed deployment share for the HUD and sound. */
+  ers = 1; boost = 0; deploying = false;
   /** Everything that broke since the car was last placed on track, for toasts and audio. */
   readonly events: CarEvent[] = [];
   private readonly warned = { engine: false, cooling: false, gearbox: false, dead: false };
@@ -126,6 +134,7 @@ export class Car {
     this.wings.fill(0); for (const k of PART_KEYS) this.parts[k] = false; this.lost.fill(0);
     this.engine = this.gearbox = this.cooling = this.pull = 0; this.events.length = 0; this.warned.engine = this.warned.cooling = this.warned.gearbox = this.warned.dead = false;
     this.vx = speed; this.vy = this.yawRate = this.vh = this.vPitch = this.vRoll = 0; this.gear = 1; this.shift = this.shiftHold = 0; this.reverseHold = -1; this.brakeWas = true; this.temp.fill(0.55); this.wake = 0;
+    this.ers = 1; this.boost = 0; this.deploying = false;
     this.omega.fill(speed / this.spec.wheelRadius); while (this.gear < 8 && this.engineSpeed() > 10500) this.gear++;
     this.centre.index = -1; probe(this.circuit, P.x, P.y, this.centre);
     for (let i = 0; i < 4; i++) { const c = this.contact[i]; c.index = this.centre.index; this.probeWheel(i); this.groundF[i] = c.h; P.wheelH[i] = c.h; P.spin[i] = 0; this.load[i] = this.staticLoad(i); this.rho[i] = this.slide[i] = 0; }
@@ -141,7 +150,9 @@ export class Car {
 
   step(input: Controls, aids: Aids) {
     copyPose(this.pose, this.last); this.hit.wall = this.hit.floor = this.hit.kerb = this.hit.bump = 0;
+    this.deploying = false;
     const dt = STEP / SUB; for (let i = 0; i < SUB; i++) this.sub(input, aids, dt);
+    this.boost = ease(this.boost, this.deploying ? 1 : 0, 18, STEP);
     this.walls(); probe(this.circuit, this.pose.x, this.pose.y, this.centre); this.shiftLogic(input, aids);
     // A leaking radiator cooks the engine under load until the car is recovered.
     if (this.cooling > 0.35 && this.engine < 1 && input.throttle > 0.2 && this.rpm > 4500) {
@@ -208,6 +219,21 @@ export class Car {
     }
     const drive = torque * ratio;
 
+    // ---- MGU-K: the battery adds up to 120 kW at the rear axle while throttling, and refills on the overrun or under braking
+    const requesting = !!input.boost && throttleIn > 0.05 && this.gear > 0 && this.engine < 1;
+    let ersDrive = 0;
+    if (requesting && this.ers > 0) {
+      const used = Math.min(this.ers, ERS_DRAIN * dt), rearOmega = Math.max(Math.abs((this.omega[2] + this.omega[3]) / 2), 14);
+      this.ers -= used; this.deploying = true;
+      ersDrive = (ERS_POWER / rearOmega) * (1 - 0.4 * this.engine) * (used / (ERS_DRAIN * dt));
+    } else if (!requesting && this.engine < 1) {
+      const v = Math.abs(this.vx);
+      if (brakeIn > 0.1 && v > 4) this.ers += dt * ERS_REGEN_BRAKE * brakeIn * smooth(4, 16, v);
+      else if (throttleIn < 0.05 && v > 3) this.ers += dt * ERS_REGEN_COAST * smooth(3, 14, v);
+      else this.ers += dt * ERS_HARVEST;
+      this.ers = Math.min(1, this.ers);
+    }
+
     // ---- tyres
     let fx = 0, fy = 0, mz = 0; const cs = Math.cos(P.steer), sn = Math.sin(P.steer), lock = clamp((this.omega[2] - this.omega[3]) * c.diffLock, -1500, 1500);
     for (let i = 0; i < 4; i++) {
@@ -220,7 +246,7 @@ export class Car {
       const max = muAt(t, this.load[i]) * this.load[i] * k.grip * heat * bent, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
       // wheel spin, solved implicitly so it stays stable at any speed
       const slope = (max * 1.5 * R) / (den * t.peakRatio) * (rho < 1 ? 1 : 0.35), I = c.wheelInertia + (front ? 0 : 0.9) + dt * R * slope;
-      let push = front ? 0 : drive / 2 + (i === 2 ? -lock : lock), brake = (brakeIn * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;
+      let push = front ? 0 : drive / 2 + ersDrive / 2 + (i === 2 ? -lock : lock), brake = (brakeIn * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;
       if ((aids.traction && push > 0) || (aids.abs && (brake > 0 || push < 0))) {
         // the help leaves each tyre only the grip that cornering is not already using, and meters the torque to stay there
         const spare = Math.sqrt(Math.max(0.06, 0.9 - sy * sy)), r = Math.hypot(spare, sy), hold = (max * gripCurve(r, t.slide) * spare * R) / r, per = I / 0.016, edge = spare * den * t.peakRatio;

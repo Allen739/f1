@@ -1,16 +1,17 @@
 /** On-screen driving controls for touch screens: steering pads on the left, pedals on the right, small system buttons. */
-export type TouchState = { left: boolean; right: boolean; gas: boolean; brake: boolean };
+export type TouchState = { left: boolean; right: boolean; gas: boolean; brake: boolean; boost: boolean };
 type Hold = keyof TouchState;
-const HOLD: Record<string, Hold> = { tleft: 'left', tright: 'right', tgas: 'gas', tbrake: 'brake' };
+const HOLD: Record<string, Hold> = { tleft: 'left', tright: 'right', tgas: 'gas', tbrake: 'brake', tboost: 'boost' };
 
 export class Touch {
-  readonly root = document.createElement('div'); readonly state: TouchState = { left: false, right: false, gas: false, brake: false };
+  readonly root = document.createElement('div'); readonly state: TouchState = { left: false, right: false, gas: false, brake: false, boost: false };
   private readonly held = new Map<number, { key: Hold; el: HTMLButtonElement }>(); private readonly on: (a: string) => void;
   enabled = false; private active = false;
   constructor(on: (a: string) => void, force = false, onChange?: () => void) {
     this.on = on; this.root.className = 'touchpad off'; this.root.setAttribute('role', 'group'); this.root.setAttribute('aria-label', 'Touch driving controls');
     this.root.innerHTML = `<div class="tsteer"><button class="tleft" data-hold="left" aria-label="Steer left">◀</button><button class="tright" data-hold="right" aria-label="Steer right">▶</button></div>
       <div class="tpedals"><button class="tbrake" data-hold="brake" aria-label="Brake">BRAKE</button><button class="tgas" data-hold="gas" aria-label="Throttle">GAS</button></div>
+      <div class="ters"><button class="tboost" data-hold="boost" aria-label="Deploy ERS boost">ERS</button></div>
       <div class="tmini"><button data-act="camera" aria-label="Camera">CAM</button><button data-act="recover" aria-label="Recover car">TOW</button><button data-act="pause" aria-label="Pause">II</button></div>`;
     this.root.addEventListener('pointerdown', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || this.root.classList.contains('off')) return;
@@ -35,5 +36,5 @@ export class Touch {
   enable() { if (this.enabled) return; this.enabled = true; document.body.classList.add('touch'); }
   /** Show only while driving; a pause or results panel hides the pads. */
   setActive(on: boolean) { if (on === this.active) return; this.active = on; this.root.classList.toggle('off', !on); if (!on) this.clear(); }
-  clear() { this.held.clear(); for (const k of ['left', 'right', 'gas', 'brake'] as Hold[]) this.state[k] = false; this.root.querySelectorAll('button.down').forEach((b) => b.classList.remove('down')); }
+  clear() { this.held.clear(); for (const k of ['left', 'right', 'gas', 'brake', 'boost'] as Hold[]) this.state[k] = false; this.root.querySelectorAll('button.down').forEach((b) => b.classList.remove('down')); }
 }

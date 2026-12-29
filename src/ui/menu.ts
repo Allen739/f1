@@ -99,7 +99,7 @@ export class Menu {
       : `<p class="careerline fresh">Championship debut · No starts yet</p>`) : '';
     const controls = `<details class="more" data-k="controls"><summary>Controls</summary><div class="cols">
       <ul>${key('← →', 'Steer')}${key('↑ W', 'Throttle')}${key('↓ S Space', 'Brake')}${key('Q E', 'Gears, help off')}${key('B', 'Look behind')}</ul>
-      <ul>${key('C', 'Camera')}${key('R', 'Recover & repair (+3s)')}${key('H', 'Driving help')}${key('T', 'Sparring car')}${key('G', 'Quality')}</ul>
+      <ul>${key('C', 'Camera')}${key('X', 'ERS boost')}${key('R', 'Recover & repair (+3s)')}${key('H', 'Driving help')}${key('T', 'Sparring car')}${key('G', 'Quality')}</ul>
       <ul>${key('F', 'Frame meter')}${key('V', 'Change circuit')}${key('P Esc', 'Pause')}${key('Bksp', 'Hold to restart')}</ul>
     </div></details>`;
     const tune = `<details class="more" data-k="tune"><summary>Assists, feel &amp; gamepad</summary>
@@ -111,7 +111,7 @@ export class Menu {
         <div class="tune-row"><span class="lab">Stick dead zone</span>${this.stepper('deadzone', 'Stick dead zone', st.deadzone, 0.02, 0.2, 0.01, 'pct')}</div>
         <div class="tune-row"><span class="lab">Field of view</span>${this.stepper('fov', 'Field of view', st.fov, 50, 74, 2, 'deg')}</div>
         <div class="tune-row"><span class="lab">Gamepad buttons</span><div class="chips">${PAD_ACTIONS.map(({ key: k, name }) => `<button class="chip${s.capturing === k ? ' listening' : ''}" data-bind="${k}" aria-label="${name} button: ${PAD_NAMES[st.pad[k]]}">${name}: ${s.capturing === k ? 'Press…' : PAD_NAMES[st.pad[k]]}</button>`).join('')}</div></div>
-        <p class="help">Gamepad: triggers are pedals, left stick steers, bumpers change gear. Pick a button above, then press the pad button to bind it. A and Start stay reserved for menus.</p>
+        <p class="help">Gamepad: triggers are pedals, left stick steers, bumpers change gear and L3 boosts ERS. Pick a button above, then press the pad button to bind it. A and Start stay reserved for menus.</p>
       </div>
     </details>`;
     const event = mode === 'title' ? `<div class="event-setup">

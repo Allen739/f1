@@ -15,6 +15,7 @@ Open http://localhost:5180 and select **Grand Prix** for three laps against seve
 
 - **Rivals** cycles through Club, Pro (default) and Elite before the race. The field uses the same car physics at every level. Difficulty changes target speeds. Grand Prix rivals do not receive speed boosts based on player position. A spun rival can recover after getting stuck, subject to the same clear-lane check and time penalty as the player.
 - **Lighting** cycles through the changing evening sky, sunset, night and day. You can also change it while paused.
+- **ERS** (MGU-K boost): hold **X** on keyboard, **L3** on a gamepad or **ERS** on touch to add up to 120 kW while accelerating. The HUD battery gauge drains in yellow while deploying, turns red when low, and refills under braking or off throttle. An empty battery delivers no boost; damage, including an engine failure, cuts deployment. Rivals use the same battery and deployment rules and will not boost into a car directly ahead.
 - **Crashes** can twist the wings, reduce downforce and increase drag. Recover with R to repair the car at a cost of three seconds. The HUD shows damage for each wing. Front damage affects turn-in and rear damage reduces stability. If you cross the line with penalties, rivals retain their chance to beat your corrected time. Restarting clears damage.
 - **Showcase** cycles between front, profile and rear camera angles using the numbered button beside Lighting. In the race, orange markers on the left and right warn of cars alongside or in a blind spot.
 
@@ -24,17 +25,18 @@ Open http://localhost:5180 and select **Grand Prix** for three laps against seve
 |---|---|---|---|
 | Arrows or WASD | Steer, throttle, brake | C | Camera: chase, cockpit, TV |
 | Space | Brake | B | Look behind |
-| Q, E | Gears, with auto gears off | R | Recover and repair, +3 s penalty |
-| H | Driving helps on or off | T | Sparring car on or off |
-| G | Quality | F | Frame-rate meter |
-| Esc or P | Pause | Backspace | Hold to restart |
-| V | Change circuit on the title | Enter | Start, or press the focused control |
+| X | Hold for ERS boost | R | Recover and repair, +3 s penalty |
+| Q, E | Gears, with auto gears off | H | Driving helps on or off |
+| T | Sparring car on or off | G | Quality |
+| F | Frame-rate meter | Esc or P | Pause |
+| Backspace | Hold to restart | V | Change circuit on the title |
+| Enter | Start, or press the focused control | | |
 
 In menus, arrow keys or Tab move through controls, Enter or Space presses, and Escape goes back. Title and pause panels list the controls too.
 
-**Gamepad:** triggers are pedals, left stick steers, bumpers change gear, A presses, B goes back. Camera, recover, driving help, restart and look-behind buttons can be rebound under **Assists, feel & gamepad**.
+**Gamepad:** triggers are pedals, left stick steers, bumpers change gear, L3 holds ERS boost, A presses, B goes back. Camera, recover, driving help, restart, ERS boost and look-behind buttons can be rebound under **Assists, feel & gamepad**.
 
-**Touch:** the first touch turns on the on-screen controls (or add `?touch` to the address). Steering pads, brake and gas pedals, and CAM / TOW / pause buttons appear while driving; the pads are hidden in menus.
+**Touch:** the first touch turns on the on-screen controls (or add `?touch` to the address). Steering pads, brake and gas pedals, the ERS boost button, and CAM / TOW / pause buttons appear while driving; the pads are hidden in menus.
 
 Add `?gl` to force WebGL 2, `?venue=estadio-sol` or `?venue=pinar-airfield` to open a circuit directly, `?fixed` to stop the picture getting softer when frames run late, or `?touch` to force touch controls.
 
@@ -44,7 +46,7 @@ The title and pause panels cover quality, sound, driving helps (steering, tracti
 
 ### Sound
 
-Engine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues are all synthesised in the browser with WebAudio. There are no audio files. The sound starts on your first key or click, pauses with the game, and has a Sound switch in the menu.
+Engine, ERS electric whine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues are all synthesised in the browser with WebAudio. There are no audio files. The sound starts on your first key or click, pauses with the game, and has a Sound switch in the menu.
 
 ## Where things are
 

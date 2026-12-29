@@ -9,6 +9,8 @@ import type { Result } from '../src/race/session.ts';
 import { TEAMS } from '../src/rivals/teams.ts';
 import { DEFAULT_PAD, defaultSettings, LEGACY_SETTINGS_KEY, loadSettings, normaliseSettings, PAD_ACTIONS, SETTINGS_KEY } from '../src/ui/settings.ts';
 import { DEFAULT_VENUE_ID, isVenueId, venueById, VENUES } from '../src/track/venues.ts';
+import { defaultPace, Driver } from '../src/rivals/driver.ts';
+import { racingLine } from '../src/track/line.ts';
 
 const track = new Circuit(2), L = track.length;
 
@@ -17,7 +19,8 @@ test('settings: defaults are complete and valid', () => {
   assert.equal(d.quality, 'high'); assert.equal(d.view, 'chase'); assert.deepEqual(d.aids, AIDS_ON);
   assert.equal(d.spar, true); assert.equal(d.meter, false); assert.equal(d.sound, true);
   assert.equal(d.sensitivity, 1); assert.equal(d.fov, 60); assert.equal(d.deadzone, 0.07);
-  assert.equal(d.venue, DEFAULT_VENUE_ID);
+  assert.equal(d.venue, DEFAULT_VENUE_ID); assert.equal(d.pad.boost, 10);
+  assert.equal(normaliseSettings({ pad: { boost: 4 } }).pad.boost, 4);
   assert.deepEqual(normaliseSettings(d), d);
   assert.equal(normaliseSettings({ venue: 'estadio-sol' }).venue, 'estadio-sol');
   assert.equal(normaliseSettings({ venue: 'pinar-airfield' }).venue, 'pinar-airfield');
@@ -437,6 +440,53 @@ test('Pro can be won from sixth with the regular car on every circuit, and is no
     assert.ok(slow.place > quick.place && slow.time > quick.time, `${venue.id} slow ${JSON.stringify(slow)} quick ${JSON.stringify(quick)}`);
     assert.equal(quick.place, 1, `${venue.id} quick ${JSON.stringify(quick)}`);
   }
+});
+
+test('ERS: boost adds MGU-K power, drains the battery to empty and recovers it under braking', () => {
+  const pad = Circuit.pad();
+  const run = (boost: boolean, secs: number, start: number) => {
+    const c = new Car(pad); c.place(3000, 0, start / 3.6);
+    for (let i = 0; i < secs * 120; i++) c.step({ steer: 0, throttle: 1, brake: 0, boost }, AIDS_ON);
+    return c;
+  };
+  const plain = run(false, 2, 200), boosted = run(true, 2, 200);
+  assert.ok(boosted.kmh > plain.kmh + 5, `boost ${boosted.kmh} vs plain ${plain.kmh}`);
+  assert.ok(boosted.ers < 0.45 && boosted.boost > 0.9 && boosted.deploying, `ers ${boosted.ers} boost ${boosted.boost}`);
+  assert.equal(plain.ers, 1, 'no deployment without the boost control');
+  const empty = run(true, 5, 200);
+  assert.ok(empty.ers < 1e-9 && !empty.deploying && empty.boost < 0.01, `empty ers ${empty.ers} boost ${empty.boost}`);
+  empty.place(3000, 0, 0);
+  assert.equal(empty.ers, 1); assert.equal(empty.boost, 0); assert.equal(empty.deploying, false);
+
+  const regen = (brake: number, boost: boolean) => {
+    const c = new Car(pad); c.place(3000, 0, 40); c.ers = 0;
+    for (let i = 0; i < 120; i++) c.step({ steer: 0, throttle: 0, brake, boost }, AIDS_ON);
+    return c;
+  };
+  const braking = regen(1, false), coasting = regen(0, false), idleBoost = regen(0, true);
+  assert.ok(braking.ers > 0.35, `braking regen ${braking.ers}`);
+  assert.ok(coasting.ers > 0.05 && coasting.ers < braking.ers - 0.2, `coast ${coasting.ers} brake ${braking.ers}`);
+  assert.ok(idleBoost.ers > 0.05 && !idleBoost.deploying && idleBoost.boost === 0, 'boost alone without throttle does not deploy');
+
+  const dead = new Car(pad); dead.place(3000, 0, 40); dead.ers = 0.5; dead.engine = 1; dead.updateParts();
+  for (let i = 0; i < 120; i++) dead.step({ steer: 0, throttle: 1, brake: 0, boost: true }, AIDS_ON);
+  assert.equal(dead.ers, 0.5); assert.equal(dead.boost, 0); assert.equal(dead.deploying, false, 'an engine failure disables ERS');
+});
+
+test('ERS: the automatic driver and rivals deploy on straights, avoid traffic and stay in range', () => {
+  const pad = Circuit.pad(), line = racingLine(pad, defaultPace), car = new Car(pad), driver = new Driver(pad, line), ahead = new Car(pad);
+  car.place(1000, 0, 60); ahead.place(1012, 0, 60); driver.traffic = () => [car, ahead];
+  for (let i = 0; i < 5; i++) { const out = driver.drive(car, STEP); assert.equal(out.boost, false, 'no boost into a car directly ahead'); car.step(out, AIDS_ON); }
+  ahead.place(1100, 0, 60);
+  const clear = driver.drive(car, STEP); assert.equal(clear.boost, true, 'boost once the lane is clear'); car.step(clear, AIDS_ON);
+  assert.ok(car.ers < 1 && car.deploying);
+  const s = new Session(track); s.startRace(); const used = new Set<number>(); let pilotUsed = 0;
+  for (let i = 0; i < 35 / STEP && s.phase !== 'done'; i++) {
+    const inp = s.pilot.drive(s.player, STEP); if (inp.boost) pilotUsed++;
+    s.step(inp); s.racers.forEach((r, k) => { if (r.car.ers < 0.999) used.add(k); assert.ok(r.car.ers >= 0 && r.car.ers <= 1); });
+  }
+  assert.equal(s.phase, 'drive'); assert.ok(pilotUsed > 0, 'pilot requests ERS');
+  assert.equal(used.size, 7, 'every rival deploys ERS within the opening laps');
 });
 
 test('damage: hard hits rip off bodywork, trigger mechanical faults once and recovery restores the car', () => {
