@@ -4,7 +4,7 @@ import { rampKeys } from '../physics/keys.ts';
 import type { Settings } from './settings.ts';
 import type { TouchState } from './touch.ts';
 
-export type Action = 'light' | 'difficulty' | 'start' | 'pause' | 'camera' | 'recover' | 'restart' | 'aids' | 'meter' | 'spar' | 'quality' | 'race' | 'title' | 'venue';
+export type Action = 'light' | 'difficulty' | 'start' | 'pause' | 'camera' | 'recover' | 'restart' | 'aids' | 'meter' | 'spar' | 'quality' | 'race' | 'title' | 'venue' | 'preview' | 'nextshot' | 'prevshot';
 const KEYS: Record<string, string> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake', KeyE: 'up', ShiftLeft: 'up', KeyQ: 'down', ControlLeft: 'down', KeyB: 'back', KeyX: 'boost' };
 const ACTIONS: Record<string, Action> = { Enter: 'start', Escape: 'pause', KeyP: 'pause', KeyC: 'camera', KeyR: 'recover', KeyH: 'aids', KeyF: 'meter', KeyT: 'spar', KeyG: 'quality', KeyV: 'venue' };
 const HOLD_RESTART = 550;
@@ -13,7 +13,7 @@ const FOCUSABLE = '.menu button:not([disabled]), .menu input, .menu summary';
 /** Keyboard and gamepad, turned into the same smooth controls. Whichever was touched last is in charge. */
 export class Input {
   readonly controls: Controls = { steer: 0, throttle: 0, brake: 0, gearUp: false, gearDown: false, boost: false }; lookBack = false; device: 'keys' | 'pad' = 'keys'; touch: TouchState = { left: false, right: false, gas: false, brake: false, boost: false };
-  menuOpen = false; capture: ((button: number) => void) | null = null;
+  menuOpen = false; preview = false; capture: ((button: number) => void) | null = null;
   private down = new Set<string>(); private taps = new Set<string>(); private padWas: boolean[] = []; private readonly on: (a: Action) => void; private readonly settings: Settings; private lastRumble = -1e9; private pad: Gamepad | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null; private stickX = 0; private stickY = 0;
   constructor(on: (a: Action) => void, settings: Settings) {
@@ -28,10 +28,16 @@ export class Input {
         if (target instanceof HTMLInputElement && target.type === 'range') return;
         if ((e.code === 'Enter' || e.code === 'Space') && target instanceof HTMLButtonElement) return;
         if ((e.code === 'Enter' || e.code === 'Space') && target instanceof HTMLElement && target.closest('summary')) return;
+        if (this.preview) {
+          if (e.code === 'ArrowRight') { e.preventDefault(); if (!e.repeat) this.on('nextshot'); return; }
+          if (e.code === 'ArrowLeft') { e.preventDefault(); if (!e.repeat) this.on('prevshot'); return; }
+          if (e.code === 'KeyL') { e.preventDefault(); if (!e.repeat) this.on('light'); return; }
+        }
         if (e.code === 'ArrowDown' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowLeft') {
           e.preventDefault(); if (!e.repeat) this.nav(e.code === 'ArrowDown' || e.code === 'ArrowRight' ? 1 : -1); return;
         }
         if (e.code === 'Enter') { e.preventDefault(); if (!e.repeat) this.on('start'); return; }
+        if (e.code === 'KeyN') { e.preventDefault(); if (!e.repeat) this.on('preview'); return; }
         if (e.code === 'KeyV') { e.preventDefault(); if (!e.repeat) this.on('venue'); return; }
         return; // the rest of the keyboard belongs to driving
       }
@@ -41,7 +47,7 @@ export class Input {
       e.preventDefault(); if (e.repeat) return; this.device = 'keys'; if (k) { this.down.add(k); this.taps.add(k); } if (a) on(a);
     });
     addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.down.delete(k); if (e.code === 'Backspace') this.clearRestart(); });
-    addEventListener('blur', () => { this.clearRestart(); this.down.clear(); this.taps.clear(); this.on('pause'); });
+    addEventListener('blur', () => { this.clearRestart(); this.down.clear(); this.taps.clear(); if (!this.menuOpen) this.on('pause'); });
   }
   private clearRestart() { if (this.restartTimer !== null) { clearTimeout(this.restartTimer); this.restartTimer = null; } }
   clear() { this.down.clear(); this.taps.clear(); this.clearRestart(); this.controls.boost = false; }

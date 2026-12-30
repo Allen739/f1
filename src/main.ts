@@ -9,6 +9,7 @@ import { MOODS, blendMood } from './render/palette.ts';
 import { Session, formatTime, type Result } from './race/session.ts';
 import { CameraRig, VIEWS } from './render/cameras.ts';
 import { Effects } from './render/effects.ts';
+import { previewShots, previewView, type PreviewView } from './render/preview.ts';
 import { QUALITY, Stage, type CarView } from './render/stage.ts';
 import { look, setMood } from './render/surfaces.ts';
 import { Circuit } from './track/circuit.ts';
@@ -37,6 +38,7 @@ const touch = new Touch((a) => act(a as Action), query.has('touch'), () => { con
 input.touch = touch.state; ui.append(touch.root);
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, () => sound.unlock(), { passive: true });
 let hud: Hud, fx: Effects, running = false, ready = false, switching = false, time = 0, capturing: keyof PadBindings | null = null, lastLights = 0;
+let previewIndex = 0, previewTime = 0;
 
 function applySettings() {
   session.aids = { ...settings.aids };
@@ -56,19 +58,29 @@ function menuState(results?: Result[]): MenuState {
     best: session.allTime ? formatTime(session.allTime.time) : '',
     settings, capturing, results, touch: touch.enabled,
     career, standings: standings(career), reward: reward ?? undefined,
+    preview: (() => { const shots = previewShots(circuit.venue.id), at = previewIndex % shots.length, shot = shots[at]; return { index: at, name: shot.name, note: shot.note, shots: shots.map(({ name, note }) => ({ name, note })) }; })(),
   };
 }
 /** Repaint whichever panel is open, keeping the current mode and captured gamepad button. */
 function renderMenu() {
-  if (!menu.open) { input.menuOpen = false; return; }
-  const mode = menu.showing === 'results' ? 'results' : menu.showing === 'pause' ? 'pause' : 'title';
+  if (!menu.open) { input.menuOpen = false; input.preview = false; return; }
+  const mode = menu.showing === 'results' ? 'results' : menu.showing === 'preview' ? 'preview' : menu.showing === 'pause' ? 'pause' : 'title';
   menu.show(mode, menuState(mode === 'results' ? session.results() : undefined));
-  input.menuOpen = true;
+  input.menuOpen = true; input.preview = mode === 'preview';
 }
-function openMenu(mode: 'title' | 'pause' | 'results') {
+function openMenu(mode: 'title' | 'preview' | 'pause' | 'results') {
   menu.show(mode, menuState(mode === 'results' ? session.results() : undefined));
-  input.menuOpen = true;
+  input.menuOpen = true; input.preview = mode === 'preview';
   hud.root.setAttribute('aria-hidden', 'true'); canvas.setAttribute('aria-hidden', 'true');
+}
+function shotCount() { return previewShots(circuit.venue.id).length; }
+function stepPreview(delta: number) {
+  previewIndex = ((previewIndex + delta) % shotCount() + shotCount()) % shotCount();
+  previewTime = 0; renderMenu();
+}
+function openPreview(index = previewIndex) {
+  previewIndex = ((index % shotCount()) + shotCount()) % shotCount();
+  previewTime = 0; openMenu('preview');
 }
 
 function resetTrails() { for (const m of mark) m.on = false; debt.fill(0); steamDebt.fill(0); oilDebt.fill(0); }
@@ -82,14 +94,26 @@ function act(a: Action) {
   if (a === 'start') {
     if (!menu.open) return;
     if (capturing) return;
+    if (menu.showing === 'preview') { stepPreview(1); return; }
     if (menu.showing === 'results') { restart(); return; }
     if (menu.showing === 'title') { session.practice(settings.spar); clearRun(); }
     resume(); return;
   }
   if (a === 'pause') {
     if (capturing) { capturing = null; input.capture = null; renderMenu(); return; }
+    if (menu.showing === 'preview') { openMenu('title'); return; }
     if (running) { pause(); return; }
     if (menu.showing === 'pause' && document.hasFocus()) resume();
+    return;
+  }
+  if (a === 'preview') {
+    if (capturing || switching || !ready) return;
+    if (menu.showing === 'title') { openPreview(0); return; }
+    if (menu.showing === 'preview') { stepPreview(1); return; }
+    return;
+  }
+  if (a === 'nextshot' || a === 'prevshot') {
+    if (menu.showing === 'preview' && !capturing && !switching) stepPreview(a === 'nextshot' ? 1 : -1);
     return;
   }
   if (a === 'camera') { settings.view = VIEWS[(VIEWS.indexOf(settings.view) + 1) % VIEWS.length]; rig.view = settings.view; rig.cut(); saveSettings(settings); if (menu.open) renderMenu(); return; }
@@ -104,7 +128,7 @@ function act(a: Action) {
     saveSettings(settings); renderMenu(); return;
   }
   if (a === 'venue') {
-    if (menu.open && menu.showing === 'title' && !capturing && !switching) {
+    if (menu.open && (menu.showing === 'title' || menu.showing === 'preview') && !capturing && !switching) {
       const at = VENUES.findIndex((v) => v.id === circuit.venue.id);
       void switchVenue(VENUES[(at + 1) % VENUES.length].id);
     }
@@ -139,6 +163,7 @@ function pause() {
 /** Rebuild the stage, session, timing map and effects for another circuit without reloading the page. */
 async function switchVenue(id: string) {
   if (switching || !ready || !isVenueId(id) || id === circuit.venue.id) return;
+  const wasPreview = menu.showing === 'preview';
   switching = true; ready = false; running = false;
   input.clear(); sound.setPaused(true); hud.setPaused(true); hud.root.classList.remove('on'); hud.root.setAttribute('aria-hidden', 'true');
   const t0 = performance.now();
@@ -149,7 +174,7 @@ async function switchVenue(id: string) {
     bindRecord(nextSession);
     fx.dispose(); hud.destroy(); resetTrails();
     circuit = nextCircuit; route = nextRoute; record = nextRecord; session = nextSession; rig = nextRig; clock = new FixedClock(STEP);
-    lastLights = 0; time = 0; showcaseTime = 0; dyn.scale = 1; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = 0; dyn.worst = 0; moodStep = -1;
+    lastLights = 0; time = 0; showcaseTime = 0; previewIndex = 0; previewTime = 0; dyn.scale = 1; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = 0; dyn.worst = 0; moodStep = -1;
     const progress = (l: string, s: number) => menu.progress(l, s);
     menu.setVenue(nextCircuit.venue); menu.progress('Preparing the paddock', 0.02);
     await stage.load(nextCircuit, QUALITY[settings.quality], progress);
@@ -161,7 +186,7 @@ async function switchVenue(id: string) {
     stage.setCars([view(session.player.pose, 0, 0)]);
     await stage.warm(progress);
     refreshProbe(probeParts()); probeState.loadMs = performance.now() - t0; last = performance.now();
-    ready = true; switching = false; openMenu('title');
+    ready = true; switching = false; if (wasPreview) openPreview(0); else openMenu('title');
   } catch (e) {
     switching = false; ready = false; console.error(e); menu.fail(e instanceof Error ? e.message : String(e));
   }
@@ -169,7 +194,7 @@ async function switchVenue(id: string) {
 function resume() {
   menu.hide(); running = true; last = performance.now(); sound.setPaused(false); hud.root.classList.add('on'); hud.setPaused(false);
   hud.root.removeAttribute('aria-hidden'); canvas.removeAttribute('aria-hidden');
-  input.menuOpen = false; input.clear(); canvas.focus({ preventScroll: true });
+  input.menuOpen = false; input.preview = false; input.clear(); canvas.focus({ preventScroll: true });
 }
 function finish() {
   running = false; input.clear();
@@ -184,6 +209,9 @@ function finish() {
 /** Menu changes: sliders, stepped buttons, individual driving aids and gamepad button capture. */
 function set(key: string, value?: number | string) {
   sound.ui();
+  if (key === 'shot' && menu.showing === 'preview') {
+    previewIndex = clamp(Math.round(Number(value) || 0), 0, shotCount() - 1); previewTime = 0; renderMenu(); return;
+  }
   if (key === 'bind') {
     const which = value as keyof PadBindings; if (!(which in settings.pad)) return;
     capturing = which; input.capture = (btn) => {
@@ -210,7 +238,7 @@ function set(key: string, value?: number | string) {
 
 // ---- drawing between physics steps
 const blank = (): Pose => ({ x: 0, y: 0, h: 0, heading: 0, pitch: 0, roll: 0, steer: 0, wheelH: new Float64Array(4), spin: new Float64Array(4) });
-const poses = Array.from({ length: 8 }, blank);
+const poses = Array.from({ length: 8 }, blank), previewCar = blank();
 const mixPose = (c: Car, a: number, out: Pose) => { const p = c.last, q = c.pose; out.x = lerp(p.x, q.x, a); out.y = lerp(p.y, q.y, a); out.h = lerp(p.h, q.h, a); out.heading = lerpAngle(p.heading, q.heading, a); out.pitch = lerp(p.pitch, q.pitch, a); out.roll = lerp(p.roll, q.roll, a); out.steer = lerp(p.steer, q.steer, a); for (let i = 0; i < 4; i++) { out.wheelH[i] = lerp(p.wheelH[i], q.wheelH[i], a); out.spin[i] = lerp(p.spin[i], q.spin[i], a); } return out; };
 const X = [1.93, 1.93, -1.57, -1.57], Y = [0.8, -0.8, 0.77, -0.77];
 const view = (p: Pose, team: number, light: number, ghost = 0): CarView => {
@@ -317,29 +345,47 @@ function frame(dt: number, draw = true) {
     if (session.phase === 'done' && running) finish();
   }
   if (!draw) return;
-  const p = mixPose(session.player, clock.alpha, poses[0]), auto = probeState.auto;
-  const pLight = session.player.vx > 1 && (auto ? session.pilot.out.brake : input.controls.brake) > 0.05 ? 1 : 0.25;
-  const cars: CarView[] = [view(p, 0, pLight)];
-  if (session.raceOn) {
-    for (let i = 0; i < session.rivals.length; i++) {
-      if (session.racers[i].finished) continue;
-      const r = session.rivals[i], q = mixPose(r, clock.alpha, poses[1 + i]);
-      cars.push(view(q, i + 1, r.vx > 1 && (session.racers[i]?.driver.out.brake ?? 0) > 0.05 ? 1 : 0.25));
+  const showroom = menu.showing === 'title', previewing = menu.showing === 'preview', auto = probeState.auto;
+  let p: Pose, pv: PreviewView | null = null;
+  if (previewing) {
+    const shots = previewShots(circuit.venue.id), shot = shots[previewIndex % shots.length];
+    if (!reducedMotion.matches) previewTime += dt; else previewTime = 0;
+    pv = previewView(circuit, shot, previewTime, reducedMotion.matches);
+    previewCar.x = pv.carX; previewCar.y = pv.carY; previewCar.h = pv.carH; previewCar.heading = pv.heading;
+    previewCar.pitch = 0; previewCar.roll = 0; previewCar.steer = pv.steer;
+    for (let i = 0; i < 4; i++) { previewCar.wheelH[i] = pv.carH; previewCar.spin[i] = 0; }
+    p = previewCar;
+  } else p = mixPose(session.player, clock.alpha, poses[0]);
+  const pLight = !previewing && session.player.vx > 1 && (auto ? session.pilot.out.brake : input.controls.brake) > 0.05 ? 1 : 0.25;
+  const cars: CarView[] = [view(p, 0, previewing ? 0.25 : pLight)];
+  if (!previewing) {
+    if (session.raceOn) {
+      for (let i = 0; i < session.rivals.length; i++) {
+        if (session.racers[i].finished) continue;
+        const r = session.rivals[i], q = mixPose(r, clock.alpha, poses[1 + i]);
+        cars.push(view(q, i + 1, r.vx > 1 && (session.racers[i]?.driver.out.brake ?? 0) > 0.05 ? 1 : 0.25));
+      }
+    } else if (session.sparOn) {
+      const q = mixPose(session.spar, clock.alpha, poses[1]), ch = Math.cos(p.heading), sh = Math.sin(p.heading), dx = q.x - p.x, dy = q.y - p.y;
+      cars.push(view(q, 1, 0.25, smooth(1.35, 0.85, Math.hypot((dx * ch + dy * sh) / 5.4, (dy * ch - dx * sh) / 2.1))));
     }
-  } else if (session.sparOn) {
-    const q = mixPose(session.spar, clock.alpha, poses[1]), ch = Math.cos(p.heading), sh = Math.sin(p.heading), dx = q.x - p.x, dy = q.y - p.y;
-    cars.push(view(q, 1, 0.25, smooth(1.35, 0.85, Math.hypot((dx * ch + dy * sh) / 5.4, (dy * ch - dx * sh) / 2.1))));
   }
-  const showroom = menu.showing === 'title';
-  if (showroom) cars.length = 1;
-  const lighting = settings.light === 'Cycle' ? (showroom ? 0.33 : session.progress)
+  const showcase = showroom || previewing;
+  if (showcase) cars.length = 1;
+  const lighting = settings.light === 'Cycle' ? (showcase ? 0.33 : session.progress)
     : settings.light === 'Night' ? 1 : settings.light === 'Sunset' ? 0.4 : 0;
   stage.setCars(cars);
   mood(lighting);
   look.time.value = time; look.inside.value = settings.view === 'cockpit' ? 1 : 0; const v = session.player.speed;
   stage.ink.speed.value = settings.view === 'tv' ? 0 : smooth(45, 80, v) * 0.78 + clamp(session.player.wake) * 0.32 * smooth(35, 62, v);
   fx.fragments.draw();
-  if (showroom) {
+  if (previewing && pv) {
+    const cam = stage.camera, fov = cam.aspect < 1.2 ? Math.min(92, pv.fov * 1.12 / Math.max(0.62, cam.aspect)) : pv.fov;
+    cam.position.set(pv.camX, pv.camH, -pv.camY);
+    cam.up.set(0, 1, 0); cam.lookAt(pv.lookX, pv.lookH, -pv.lookY);
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    look.time.value = previewTime; look.inside.value = 0; stage.ink.speed.value = 0;
+  } else if (showroom) {
     if (!reducedMotion.matches) showcaseTime += dt;
     const cam = stage.camera, wide = cam.aspect > 1.2;
     const targetAngle = [0.89,Math.PI/2,2.32][menu.shot];
@@ -355,8 +401,13 @@ function frame(dt: number, draw = true) {
     look.time.value = showcaseTime; look.inside.value = 0;
   } else rig.update(stage.camera, session.player, p, time, running ? dt : 0, input.lookBack);
   stage.ink.lens.value = settings.view === 'tv' ? Math.min(1, Math.tan((stage.camera.fov * Math.PI) / 360) / 0.577) : 1;
-  if (settings.view === 'tv') focus.set(p.x, p.h, -p.y); else focus.copy(stage.camera.position);
-  stage.camera.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); if (settings.view === 'tv') ahead.multiplyScalar(0.3);
+  if (previewing) {
+    focus.set(p.x, p.h, -p.y);
+    stage.camera.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); ahead.multiplyScalar(0.5);
+  } else {
+    if (settings.view === 'tv') focus.set(p.x, p.h, -p.y); else focus.copy(stage.camera.position);
+    stage.camera.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); if (settings.view === 'tv') ahead.multiplyScalar(0.3);
+  }
   stage.render(focus, ahead);
   const c = auto ? session.pilot.out : input.controls;
   hud.update(session, c.throttle, c.brake, running ? dt : 0);

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "preview": "node tests/browser/preview.mjs gl",
     "test": "node --test tests/physics.test.ts tests/rules.test.ts",
     "laps": "node tests/laps.ts",
     "typecheck": "tsc --noEmit",
