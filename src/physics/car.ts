@@ -318,7 +318,7 @@ export class Car {
   /** Walls stand a fixed distance from the centre line. Each body corner is pushed back and scrubs speed. */
   private walls() {
     const c = this.spec, P = this.pose, ch = Math.cos(P.heading), sh = Math.sin(P.heading), t = this.centre; if (Math.abs(t.lat) < this.circuit.wall - 3.4) return;
-    for (const [X, Y] of [[c.nose, 0.9], [c.nose, -0.9], [-c.tail, 0.8], [-c.tail, -0.8]]) {
+    for (const [X, Y] of [[c.nose, 0.9], [c.nose, -0.9], [-c.tail, 0.8], [-c.tail, -0.8], [0.9, c.halfWidth], [0.9, -c.halfWidth], [-1.2, c.halfWidth], [-1.2, -c.halfWidth]]) { // the ends, then the flanks: an inside wall can bulge between nose and tail
       const px = P.x + ch * X - sh * Y, py = P.y + sh * X + ch * Y; tmp.index = t.index; probe(this.circuit, px, py, tmp);
       const over = Math.abs(tmp.lat) - this.circuit.wall; if (over <= 0) continue; const side = Math.sign(tmp.lat);
       const nx = tmp.ty * side, ny = -tmp.tx * side; // wall normal, pointing back to the track

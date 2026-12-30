@@ -52,8 +52,8 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], si
       g.quad(P(i, o, 1.02), P(i + 1, o, 1.02), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE);
       g.quad(P(i, q, -0.1), P(i + 1, q, -0.1), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE, { ao: 0.7 });
       if (signBoards && Math.abs(p.k) < 0.009 && i % 16 < 9 && i > 12 && i < NS - 14 && (i % 16 === 0)) {
-        const a = P(i, o - side * 0.055, 0.1), b = P(i + 8, o - side * 0.055, 0.1), c = P(i + 8, o - side * 0.055, 0.96), d = P(i, o - side * 0.055, 0.96), n = Math.floor(i / 16), id = [0, 5, 1, 6, 2, 7, 3, 4][n % 8], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3][n % 4], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL][n % 4], uv = signUV(id);
-        g.quad(a, b, c, d, role, { layer: 'sign', role2: ink, uv: side > 0 ? uv : [uv[1], uv[0], uv[3], uv[2]] });
+        const n = Math.floor(i / 16), id = [0, 5, 1, 6, 2, 7, 3, 4][n % 8], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3][n % 4], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL][n % 4], [[, v0], , [, v1]] = signUV(id), face = o - side * 0.055;
+        for (let k = 0; k < 8; k++) { const u = (q: number) => (side > 0 ? q / 8 : 1 - q / 8); g.quad(P(i + k, face, 0.1), P(i + k + 1, face, 0.1), P(i + k + 1, face, 0.96), P(i + k, face, 0.96), role, { layer: 'sign', role2: ink, uv: [[u(k), v0], [u(k + 1), v0], [u(k + 1), v1], [u(k), v1]] }); } // one piece per wall panel, so a board bends with the wall
       }
     }
   }
@@ -95,7 +95,7 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], si
   function trackStand(i: number, side: number, len: number, rows: number, roof: number) {
     const p = S[((i % NS) + NS) % NS], n = Math.hypot(p.tx, p.ty), tx = p.tx / n, ty = p.ty / n;
     const outX = side > 0 ? -ty : ty, outZ = side > 0 ? -tx : tx; // world x,z of left or right
-    const ox = p.x + outX * (WALL + 1.1), oz = -(p.y + outZ * (WALL + 1.1)), oy = p.h, ry = Math.atan2(outX, outZ);
+    const ox = p.x + outX * (WALL + 1.1), oz = -p.y + outZ * (WALL + 1.1), oy = p.h, ry = Math.atan2(outX, outZ); // outZ already points along the drawn world's z, which runs opposite to the map's y
     g.at(ox, oy, oz, ry);
     g.box(0, -0.4, 0, len, 1.25, 0.45, R.HULL);
     for (let k = 0; k < rows; k++) {
@@ -133,7 +133,12 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], si
       trackStand(i, side, len, rows, roof);
     }
   }
-  return { NS, HALF, WALL, D, S, P, nearest, addFan, flagAt, trackStand, autoStands, glow };
+  /** The closest place to (x, y) where something `radius` metres across stands clear of the walls. */
+  function clearOfRoad(x: number, y: number, radius: number): [number, number] {
+    for (let k = 0; k < 6; k++) { const { d, p } = nearest(x, y), need = WALL + 1.2 + radius; if (d >= need) break; const side = (y - p.y) * p.tx - (x - p.x) * p.ty >= 0 ? 1 : -1; x += -p.ty * side * (need - d + 0.1); y += p.tx * side * (need - d + 0.1); }
+    return [x, y];
+  }
+  return { NS, HALF, WALL, D, S, P, nearest, clearOfRoad, addFan, flagAt, trackStand, autoStands, glow };
 }
 
 function ridge(farG: Builder, pts: [number, number][], base: number, amp: number, f: number, ph: number, role: number, scale = 1) {
@@ -176,7 +181,7 @@ export function buildStadium(circuit: Circuit): City {
   // ---- park circuit stands and plaza dressing
   kit.autoStands(5, 56, 11, 3.8);
   // floodlight masts around the circuit and stadium
-  for (const [x, y, h] of [[-330, -140, 27], [330, -140, 27], [-320, 160, 27], [300, 170, 27], [cx - 128, cy + 90, 24], [cx + 128, cy + 90, 24]] as const) {
+  for (const [x, y, h] of [[-330, -140, 27], [330, -140, 27], [-320, 160, 27], [300, 170, 27], [cx - 128, cy + 90, 24], [cx + 128, cy + 90, 24]].map(([a, b, tall]) => [...kit.clearOfRoad(a, b, 5), tall])) {
     const b = groundH(x, y); g.at(x, b, -y);
     g.box(0, 0, 0, 5.2, 1.2, 5.2, R.CONCRETE); g.tube([[0, 1.2, 0], [0, h * 0.55, 0], [0, h, 0]], 0.42, R.METAL, 6);
     g.box(0, h, 0, 8.4, 4.4, 1.0, R.CARBON); g.box(0, h - 0.25, 0.54, 7.8, 3.8, 0.16, R.LAMP, glow);

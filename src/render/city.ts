@@ -113,8 +113,8 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       g.quad(P(i, o, -0.1), P(i + 1, o, -0.1), P(i + 1, o, 1.02), P(i, o, 1.02), R.CONCRETE, { ao: [0.7, 0.7, 1, 1] }); g.quad(P(i, o, 1.02), P(i + 1, o, 1.02), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE); g.quad(P(i, q, -0.1), P(i + 1, q, -0.1), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE, { ao: 0.7 });
       const quayside = p.x > -180 && p.y < 3;
       if (quayside && i % 5 === 0 && i < NS - 5) { // sponsor boards, 8 m each
-        const a = P(i, o - side * 0.06, 0.08), b = P(i + 4, o - side * 0.06, 0.08), c = P(i + 4, o - side * 0.06, 0.98), d = P(i, o - side * 0.06, 0.98), n = Math.floor(i / 5), id = [1, 2, 0, 6, 3, 5, 7][n % 7], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3, R.ACC1, R.HULL, R.ACC2][n % 7], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL, R.HULL, R.CARBON, R.CARBON][n % 7], uv = signUV(id);
-        g.quad(a, b, c, d, role, { layer: 'sign', role2: ink, uv: side > 0 ? uv : [uv[1], uv[0], uv[3], uv[2]] });
+        const n = Math.floor(i / 5), id = [1, 2, 0, 6, 3, 5, 7][n % 7], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3, R.ACC1, R.HULL, R.ACC2][n % 7], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL, R.HULL, R.CARBON, R.CARBON][n % 7], [[, v0], , [, v1]] = signUV(id), face = o - side * 0.06;
+        for (let k = 0; k < 4; k++) { const u = (q: number) => (side > 0 ? q / 4 : 1 - q / 4); g.quad(P(i + k, face, 0.08), P(i + k + 1, face, 0.08), P(i + k + 1, face, 0.98), P(i + k, face, 0.98), role, { layer: 'sign', role2: ink, uv: [[u(k), v0], [u(k + 1), v0], [u(k + 1), v1], [u(k), v1]] }); } // one piece per wall panel, so a board bends with the wall
       }
       if (side < 0 && i % 2 === 0 && (p.y < 3 || p.h > 8) && p.x < 640) { const b = P(i, q, 1); g.box(b[0], b[1], b[2], 0.09, 2.6, 0.09, R.METAL); for (const y of [1.7, 2.6, 3.5]) { const c = P(i, q, y), d = P(i + 2, q, y); g.quad(c, d, [d[0], d[1] + 0.045, d[2]], [c[0], c[1] + 0.045, c[2]], R.METAL); } }
     }
@@ -366,7 +366,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       g.blob(26, 35.2, 0, 0.16, 0.2, 0.16, R.ACC1, 6, 4, glow);
     }
     g.pop(); }
-  crane(-122, 13, -0.12, 1.0, R.ACC3); crane(-204, 24, -0.6, 1.25); crane(602, 11.5, 0.42, 0.96, R.ACC2);
+  crane(-122, 13, -0.12, 1.0, R.ACC3); crane(-204, 24, -0.6, 1.25); crane(602, 13, 0.05, 0.96, R.ACC2); // square to the quay: turned further, a leg stands on the road
   for (let k = 0; k < 14; k++) { const x = -212 + (k % 5) * 6.6, z = 12.6, l = Math.floor(k / 5); g.box(x, 2.7 + l * 2.6, z, 6.2, 2.55, 2.5, [R.ACC1, R.ACC3, R.WALL1, R.ACC2, R.HULL][(k * 3 + l) % 5]); }
 
   // ---- boats
