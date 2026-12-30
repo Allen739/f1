@@ -17,12 +17,14 @@ export const PART_KEYS: PartKey[] = ['wingL', 'wingR', 'rearWing', 'nose', 'cove
 export type CarEvent = { kind: PartKey | 'engine' | 'cooling' | 'gearbox'; text: string; severe: boolean };
 
 const G = 9.81, SUB = 2;
+/** Share of dry grip left on a wet road. Painted kerbs lose the most. */
+export const wetGrip = (wet: number, kerb = false) => 1 - (kerb ? 0.36 : 0.2) * wet;
 /** Fixed physics step. The game never passes anything else. */
 export const STEP = 1 / 120;
-/** MGU-K ERS: 120 kW of deployment, battery as a 0..1 state of charge that refills off throttle. */
-export const ERS_POWER = 120e3;
-export const ERS_DRAIN = 0.3;
-export const ERS_REGEN_BRAKE = 0.42;
+/** Battery boost: the standard car's figures live in params.ts; the battery is a 0..1 charge that refills off throttle. */
+export const ERS_POWER = CAR.ersPower;
+export const ERS_DRAIN = CAR.ersDrain;
+export const ERS_REGEN_BRAKE = CAR.ersRegen;
 export const ERS_REGEN_COAST = 0.08;
 export const ERS_HARVEST = 0.025;
 
@@ -46,6 +48,10 @@ export class Car {
   readonly centre = makeContact(); private readonly groundF = new Float64Array(4);
   /** Set by the race each step: 0 to 1, how deep in another car's wake this one is. */
   wake = 0;
+  /** How wet the road is, 0 dry to 1 soaked. Set by the race; every tyre loses grip, most of all on painted kerbs. */
+  wet = 0;
+  /** Share of every knock that counts, from the race's damage setting. */
+  fragility = 1;
   /** Damage at the left/right ends of each aerofoil, also consumed by the vertex shader. */
   readonly wings = new Float32Array(4);
   /** Bodywork that has torn off; `lost` packs the same flags as 0/1 for the shader. */
@@ -77,7 +83,7 @@ export class Car {
     return f;
   }
   impact(deltaV: number, forward = this.spec.nose, left = 0) {
-    const load = (Math.max(0, deltaV - 3) / 12) ** 2;
+    const load = (Math.max(0, deltaV - 3) / 12) ** 2 * this.spec.fragile * this.fragility;
     if (!load) return;
     const axle = forward >= 0 ? 0 : 2;
     const fraction = clamp(Math.abs(forward) / (axle ? this.spec.tail : this.spec.nose));
@@ -106,17 +112,17 @@ export class Car {
     if (Math.max(w[2], w[3]) >= 0.8) broke(2, 'rearWing', 'Rear wing torn off', true);
     if (Math.max(w[0], w[1]) >= 0.94) broke(3, 'nose', 'Nose cone destroyed', true);
     if (Math.max(w[2], w[3]) >= 0.88 || this.engine >= 0.88) broke(4, 'cover', 'Engine cover blown off', true);
-    if (!this.warned.cooling && this.cooling >= 0.45) { this.warned.cooling = true; ev.push({ kind: 'cooling', text: 'Coolant leak — engine overheating', severe: true }); }
-    if (!this.warned.engine && this.engine >= 0.6) { this.warned.engine = true; ev.push({ kind: 'engine', text: 'Engine smoking — power down', severe: true }); }
-    if (!this.warned.gearbox && this.gearbox >= 0.55) { this.warned.gearbox = true; ev.push({ kind: 'gearbox', text: 'Gearbox trouble — slow shifts', severe: false }); }
-    if (!this.warned.dead && this.engine >= 1) { this.warned.dead = true; ev.push({ kind: 'engine', text: 'ENGINE FAILURE — recover to continue', severe: true }); }
+    if (!this.warned.cooling && this.cooling >= 0.45) { this.warned.cooling = true; ev.push({ kind: 'cooling', text: 'Coolant leak, engine overheating', severe: true }); }
+    if (!this.warned.engine && this.engine >= 0.6) { this.warned.engine = true; ev.push({ kind: 'engine', text: 'Engine smoking, power down', severe: true }); }
+    if (!this.warned.gearbox && this.gearbox >= 0.55) { this.warned.gearbox = true; ev.push({ kind: 'gearbox', text: 'Gearbox trouble, slow shifts', severe: false }); }
+    if (!this.warned.dead && this.engine >= 1) { this.warned.dead = true; ev.push({ kind: 'engine', text: 'Engine failure, press R to repair', severe: true }); }
     const asym = (w[0] + w[2]) - (w[1] + w[3]);
     this.pull = Math.sign(asym) * Math.max(0, Math.abs(asym) - 0.06) * 0.022;
   }
   readonly hit = { x: 0, y: 0, wall: 0, wallSide: 0, floor: 0, kerb: 0, bump: 0 };
   accel = { x: 0, y: 0 };
   private wheelX: number[]; private wheelY: number[];
-  readonly circuit: Circuit; readonly spec: CarSpec;
+  readonly circuit: Circuit; spec: CarSpec;
 
   constructor(circuit: Circuit, spec: CarSpec = CAR) {
     this.circuit = circuit; this.spec = spec;
@@ -146,7 +152,7 @@ export class Car {
   private probeWheel(i: number) { const P = this.pose, c = Math.cos(P.heading), s = Math.sin(P.heading), X = this.wheelX[i], Y = this.wheelY[i]; return probe(this.circuit, P.x + c * X - s * Y, P.y + s * X + c * Y, this.contact[i]); }
 
   /** Most sideways acceleration the car could hold at this speed; used by the steering help and the drivers. */
-  lateralLimit(v = this.vx) { const c = this.spec; return (c.tyreF.mu * 0.97 * (c.mass * G + c.downforce * v * v)) / c.mass; }
+  lateralLimit(v = this.vx) { const c = this.spec; return (c.tyreF.mu * wetGrip(this.wet) * 0.97 * (c.mass * G + c.downforce * v * v)) / c.mass; }
 
   step(input: Controls, aids: Aids) {
     copyPose(this.pose, this.last); this.hit.wall = this.hit.floor = this.hit.kerb = this.hit.bump = 0;
@@ -223,12 +229,12 @@ export class Car {
     const requesting = !!input.boost && throttleIn > 0.05 && this.gear > 0 && this.engine < 1;
     let ersDrive = 0;
     if (requesting && this.ers > 0) {
-      const used = Math.min(this.ers, ERS_DRAIN * dt), rearOmega = Math.max(Math.abs((this.omega[2] + this.omega[3]) / 2), 14);
+      const used = Math.min(this.ers, c.ersDrain * dt), rearOmega = Math.max(Math.abs((this.omega[2] + this.omega[3]) / 2), 14);
       this.ers -= used; this.deploying = true;
-      ersDrive = (ERS_POWER / rearOmega) * (1 - 0.4 * this.engine) * (used / (ERS_DRAIN * dt));
+      ersDrive = (c.ersPower / rearOmega) * (1 - 0.4 * this.engine) * (used / (c.ersDrain * dt));
     } else if (!requesting && this.engine < 1) {
       const v = Math.abs(this.vx);
-      if (brakeIn > 0.1 && v > 4) this.ers += dt * ERS_REGEN_BRAKE * brakeIn * smooth(4, 16, v);
+      if (brakeIn > 0.1 && v > 4) this.ers += dt * c.ersRegen * brakeIn * smooth(4, 16, v);
       else if (throttleIn < 0.05 && v > 3) this.ers += dt * ERS_REGEN_COAST * smooth(3, 14, v);
       else this.ers += dt * ERS_HARVEST;
       this.ers = Math.min(1, this.ers);
@@ -243,7 +249,7 @@ export class Car {
       const sx = (w * R - lx) / den / t.peakRatio, sy = Math.atan2(ly, den) / t.peakAngle, rho = Math.hypot(sx, sy) + 1e-6;
       const heat = 1 - 0.075 * smooth(0.72, 1.15, this.temp[i]) - 0.03 * smooth(0.35, 0.1, this.temp[i]);
       const bent = 1 - 0.06 * smooth(0.05, 0.6, front ? this.frontDamage : this.rearDamage);
-      const max = muAt(t, this.load[i]) * this.load[i] * k.grip * heat * bent, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
+      const max = muAt(t, this.load[i]) * this.load[i] * k.grip * wetGrip(this.wet, k.kind === Ground.Kerb) * heat * bent, F = max * gripCurve(rho, t.slide), Fx = (F * sx) / rho, Fy = (-F * sy) / rho;
       // wheel spin, solved implicitly so it stays stable at any speed
       const slope = (max * 1.5 * R) / (den * t.peakRatio) * (rho < 1 ? 1 : 0.35), I = c.wheelInertia + (front ? 0 : 0.9) + dt * R * slope;
       let push = front ? 0 : drive / 2 + ersDrive / 2 + (i === 2 ? -lock : lock), brake = (brakeIn * c.brakeTorque * (front ? c.brakeBias : 1 - c.brakeBias)) / 2;

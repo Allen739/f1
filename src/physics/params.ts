@@ -1,5 +1,5 @@
 import type { TyreSpec } from './tyre.ts';
-/** One car. SI units. Tuned for feel first; see tests/handling.test.ts for the numbers it must meet. */
+/** One car. SI units. Tuned for feel first; see tests/physics.test.ts for the numbers it must meet. */
 export const CAR = {
   mass: 790, yawInertia: 980, rollInertia: 150, pitchInertia: 900,
   a: 1.93, b: 1.57, trackF: 1.6, trackR: 1.54, cgHeight: 0.3, wheelRadius: 0.36, wheelInertia: 1.5,
@@ -11,6 +11,10 @@ export const CAR = {
   gears: [0, 12.9, 9.55, 7.55, 6.2, 5.1, 4.3, 3.68, 3.05], reverse: 3.6, driveline: 1.35,
   brakeTorque: 14200, brakeBias: 0.575, diffLock: 260,
   steerMax: 0.42,
+  // battery boost: extra power in watts, share of the battery used per second, and how fast braking refills it
+  ersPower: 120e3, ersDrain: 0.3, ersRegen: 0.42,
+  /** Share of every knock the bodywork and engine take. 1 is the standard car; 0 cannot be damaged. */
+  fragile: 1,
   tyreF: { mu: 1.70, loadRef: 2600, loadLoss: 0.075, peakAngle: 0.108, peakRatio: 0.105, slide: 0.76 } as TyreSpec,
   tyreR: { mu: 1.755, loadRef: 2900, loadLoss: 0.075, peakAngle: 0.112, peakRatio: 0.125, slide: 0.82 } as TyreSpec,
 };

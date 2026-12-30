@@ -10,9 +10,9 @@ export class Touch {
   constructor(on: (a: string) => void, force = false, onChange?: () => void) {
     this.on = on; this.root.className = 'touchpad off'; this.root.setAttribute('role', 'group'); this.root.setAttribute('aria-label', 'Touch driving controls');
     this.root.innerHTML = `<div class="tsteer"><button class="tleft" data-hold="left" aria-label="Steer left">◀</button><button class="tright" data-hold="right" aria-label="Steer right">▶</button></div>
-      <div class="tpedals"><button class="tbrake" data-hold="brake" aria-label="Brake">BRAKE</button><button class="tgas" data-hold="gas" aria-label="Throttle">GAS</button></div>
-      <div class="ters"><button class="tboost" data-hold="boost" aria-label="Deploy ERS boost">ERS</button></div>
-      <div class="tmini"><button data-act="camera" aria-label="Camera">CAM</button><button data-act="recover" aria-label="Recover car">TOW</button><button data-act="pause" aria-label="Pause">II</button></div>`;
+      <div class="tpedals"><button class="tbrake" data-hold="brake" aria-label="Brake">Brake</button><button class="tgas" data-hold="gas" aria-label="Throttle">Go</button></div>
+      <div class="ters"><button class="tboost" data-hold="boost" aria-label="Battery boost">Boost</button></div>
+      <div class="tmini"><button data-act="camera" aria-label="Camera">View</button><button data-act="recover" aria-label="Repair and rejoin, 3 seconds">Fix</button><button data-act="pause" aria-label="Pause">Pause</button></div>`;
     this.root.addEventListener('pointerdown', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || this.root.classList.contains('off')) return;
       e.preventDefault();

@@ -28,6 +28,7 @@ export const look = {
   texel: uniform(1 / 2048) as N, carTexel: uniform(1 / 1024) as N,
   /** Size of one screen pixel in render lines, used by the ghost dissolve and grain. */
   px: uniform(1) as N, inside: uniform(0) as N, hype: uniform(0.35) as N,
+  /** How wet the world is: 0 dry, 1 soaked with rain falling. */ wet: uniform(0) as N,
 };
 
 export function setMood(m: Mood) {

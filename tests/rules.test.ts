@@ -17,7 +17,7 @@ const track = new Circuit(2), L = track.length;
 test('settings: defaults are complete and valid', () => {
   const d = defaultSettings();
   assert.equal(d.quality, 'high'); assert.equal(d.view, 'chase'); assert.deepEqual(d.aids, AIDS_ON);
-  assert.equal(d.spar, true); assert.equal(d.meter, false); assert.equal(d.sound, true);
+  assert.equal(d.company, 'Ghost'); assert.equal(d.meter, false); assert.equal(d.sound, true);
   assert.equal(d.sensitivity, 1); assert.equal(d.fov, 60); assert.equal(d.deadzone, 0.07);
   assert.equal(d.venue, DEFAULT_VENUE_ID); assert.equal(d.pad.boost, 10);
   assert.equal(normaliseSettings({ pad: { boost: 4 } }).pad.boost, 4);
@@ -28,8 +28,8 @@ test('settings: defaults are complete and valid', () => {
 });
 
 test('settings: legacy boolean aids and old fields migrate', () => {
-  const legacy = normaliseSettings({ quality: 'low', aids: false, spar: false, view: 'cockpit', meter: true });
-  assert.equal(legacy.quality, 'low'); assert.equal(legacy.view, 'cockpit'); assert.equal(legacy.spar, false); assert.equal(legacy.meter, true);
+  const legacy = normaliseSettings({ quality: 'low', aids: false, view: 'cockpit', meter: true });
+  assert.equal(legacy.quality, 'low'); assert.equal(legacy.view, 'cockpit'); assert.equal(legacy.meter, true);
   assert.deepEqual(legacy.aids, { steering: false, traction: false, abs: false, autoGears: false });
   assert.equal(legacy.sound, true, 'newer fields fall back to defaults');
   assert.deepEqual(legacy.pad, DEFAULT_PAD);
@@ -40,13 +40,13 @@ test('settings: legacy boolean aids and old fields migrate', () => {
 test('settings: corrupt data is rejected and numeric ranges are clamped', () => {
   for (const bad of [null, undefined, 12, 'nope', [], true]) assert.deepEqual(normaliseSettings(bad), defaultSettings());
   const messy = normaliseSettings({
-    quality: 'ultra', view: 'bird', aids: 'yes', spar: 'no', meter: 1, sound: 0,
+    quality: 'ultra', view: 'bird', aids: 'yes', company: 'no', laps: 7, slot: 40, weather: 'Snow', damage: 3, volume: 9, meter: 1, sound: 0,
     sensitivity: Infinity, deadzone: -3, fov: 500,
     pad: { lookBack: 99, camera: 4.5, recover: 'x', aids: -1, restart: null },
   });
   const d = defaultSettings();
   assert.equal(messy.quality, d.quality); assert.equal(messy.view, d.view); assert.deepEqual(messy.aids, d.aids);
-  assert.equal(messy.spar, d.spar); assert.equal(messy.meter, d.meter); assert.equal(messy.sound, d.sound);
+  assert.equal(messy.company, d.company); assert.equal(messy.laps, d.laps); assert.equal(messy.slot, 8); assert.equal(messy.weather, 'Dry'); assert.equal(messy.damage, 'Full'); assert.equal(messy.volume, 1); assert.equal(messy.meter, d.meter); assert.equal(messy.sound, d.sound);
   assert.equal(messy.sensitivity, d.sensitivity); assert.equal(messy.deadzone, 0.02); assert.equal(messy.fov, 74);
   assert.deepEqual(messy.pad, DEFAULT_PAD);
   const okPad = normaliseSettings({ pad: { lookBack: 4, camera: 16 } }).pad;
@@ -299,7 +299,10 @@ test('career: defaults round-trip and corrupt saves start fresh', () => {
   assert.equal(CAREER_KEY, 'aftergrid.career'); assert.equal(LEGACY_CAREER_KEY, 'saltline.career'); assert.equal(c.races, 0); assert.equal(c.credits, 0); assert.equal(c.points.length, TEAMS.length);
   assert.deepEqual(parseCareer(null), c); assert.deepEqual(parseCareer(undefined), c); assert.deepEqual(parseCareer(''), c);
   const rich = { races: 4, wins: 2, podiums: 3, credits: 4321, bestPlace: 1, points: [99, 40, 32, 20, 18, 12, 8, 4] };
-  const back = parseCareer(serialiseCareer(rich)); assert.deepEqual(back, rich);
+  // A save from before seasons keeps the money and the totals, and starts season one with a clean table.
+  const old = parseCareer(JSON.stringify(rich)); assert.deepEqual(old, { ...c, races: 4, wins: 2, podiums: 3, credits: 4321, bestPlace: 1 });
+  const full = { ...old, points: rich.points, season: 2, round: 3, titles: 1, finishes: [1, 4, 2], slot: 5, upgrades: { power: 2, aero: 0, grip: 1, battery: 3, armour: 0 }, paint: 'laurel' };
+  assert.deepEqual(parseCareer(serialiseCareer(full)), full);
   for (const bad of ['{nope', '[]', '12', 'null', JSON.stringify({ ...rich, races: 2 }), JSON.stringify({ ...rich, wins: 5 }), JSON.stringify({ ...rich, podiums: 5 }), JSON.stringify({ ...rich, bestPlace: 0 }), JSON.stringify({ ...rich, bestPlace: 9 }), JSON.stringify({ ...rich, credits: -1 }), JSON.stringify({ ...rich, races: 1.5 }), JSON.stringify({ ...rich, points: [1, 2] }), JSON.stringify({ ...rich, points: [1, 2, 3, 4, 5, 6, 7, 'x'] }), JSON.stringify({ races: 0, wins: 0, podiums: 0, credits: 100, bestPlace: 0, points: rich.points })]) assert.deepEqual(parseCareer(bad), c, bad);
 });
 
@@ -347,7 +350,7 @@ test('recover: only while driving, recentres the car and adds the time penalty',
   s.recover();
   assert.ok(Math.abs(s.lapTime - (10 + RECOVER_PENALTY)) < 1e-9, `lap clock ${s.lapTime}`);
   assert.ok(Math.abs(s.player.centre.lat) < 0.25, `recentred lat ${s.player.centre.lat}`);
-  assert.ok(s.news.some((n) => n.kind === 'info' && n.text.includes(`+${RECOVER_PENALTY}`)));
+  assert.ok(s.news.some((n) => n.kind === 'info' && n.text.includes(`${RECOVER_PENALTY} seconds`)));
   const g = new Session(track); g.startRace(); g.lapTime = 4; g.recover();
   assert.equal(g.lapTime, 4, 'no recovery before the start');
   g.phase = 'drive'; g.player.place(120, 5); g.player.impact(18);
@@ -520,7 +523,7 @@ test('damage: a coolant leak cooks the engine under load and a failed engine del
   assert.equal(car.engine, cold, 'idling does not heat a leaking engine');
   for (let i = 0; i < 120 * 12 && !car.engineFailed; i++) car.step({ throttle: 1, brake: 0, steer: 0 }, AIDS_ON);
   assert.equal(car.engineFailed, true);
-  assert.ok(car.events.some((e) => e.text.includes('ENGINE FAILURE')));
+  assert.ok(car.events.some((e) => e.text.includes('Engine failure')));
   assert.ok(car.faults.includes('ENGINE FAILED'));
   car.place(120, 0, 0); clean.place(120, 0, 0);
   car.engine = 1; car.updateParts();

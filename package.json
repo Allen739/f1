@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "node tests/browser/preview.mjs gl",
-    "test": "node --test tests/physics.test.ts tests/rules.test.ts",
+    "test": "node --test tests/physics.test.ts tests/rules.test.ts tests/season.test.ts",
     "laps": "node tests/laps.ts",
     "typecheck": "tsc --noEmit",
     "study": "vite studies/art-directions --port 5188",
