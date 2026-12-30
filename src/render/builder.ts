@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 export type V3 = [number, number, number];
-export type Opt = { layer?: string; role2?: number; seed?: number; flag?: number; ao?: number | number[]; uv?: [number, number][] };
+export type Opt = { layer?: string; role2?: number; seed?: number; flag?: number; ao?: number | number[]; uv?: [number, number][]; /** Two values from 0 to 1 per corner, in place of the second role and the seed. */ marks?: [number, number][] };
 
 class Chunk { pos: number[] = []; nrm: number[] = []; tag: number[] = []; uv: number[] = []; idx: number[] = []; }
 
@@ -22,7 +22,7 @@ export class Builder {
     if (this.cell !== Infinity) { let cx = 0, cz = 0; for (const p of w) { cx += p[0] / w.length; cz += p[2] / w.length; } key += `|${Math.floor(cx / this.cell)}|${Math.floor(cz / this.cell)}`; }
     let c = this.chunks.get(key); if (!c) this.chunks.set(key, (c = new Chunk())); const base = c.pos.length / 3;
     w.forEach((p, i) => { c.pos.push(p[0], p[1], p[2]); this.v.set(...ns[i]).applyMatrix3(this.n3).normalize(); c.nrm.push(this.v.x * 127, this.v.y * 127, this.v.z * 127, (Array.isArray(o.ao) ? o.ao[i] : o.ao ?? 1) * 127);
-      c.tag.push(role, o.role2 ?? role, Math.floor(((o.seed ?? 0) % 1) * 255), o.flag ?? 0); const uv = o.uv?.[i] ?? [0, 0]; c.uv.push(uv[0], uv[1]); });
+      const k = o.marks?.[i]; c.tag.push(role, k ? Math.round(k[0] * 255) : o.role2 ?? role, k ? Math.round(k[1] * 255) : Math.floor(((o.seed ?? 0) % 1) * 255), o.flag ?? 0); const uv = o.uv?.[i] ?? [0, 0]; c.uv.push(uv[0], uv[1]); });
     if (w.length === 3) c.idx.push(base, base + 1, base + 2); else c.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
   private flat(a: V3, b: V3, c: V3): V3 { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; return [n[0] / l, n[1] / l, n[2] / l]; }

@@ -13,7 +13,7 @@ import { Session, formatTime, type QualifyingTime } from './race/session.ts';
 import { TEAMS } from './rivals/teams.ts';
 import { CameraRig, VIEWS } from './render/cameras.ts';
 import { Effects } from './render/effects.ts';
-import { LIVERIES, MOODS, blendMood } from './render/palette.ts';
+import { LIVERIES, PATTERNS, MOODS, blendMood } from './render/palette.ts';
 import { previewShots, previewView, type PreviewView } from './render/preview.ts';
 import { QUALITY, Stage, type CarView } from './render/stage.ts';
 import { frameShowroom, type Showroom } from './render/showroom.ts';
@@ -65,7 +65,7 @@ function bestAt(id: string) {
 }
 function applySettings() { session.aids = { ...settings.aids }; rig.baseFov = settings.fov; rig.view = settings.view; sound.setMuted(!settings.sound); sound.setLevels(settings.volume, settings.engineVolume, settings.effectsVolume); saveSettings(settings); }
 /** Dress the car in a paint scheme: the 3D car, the race display and the menus all read these colours. */
-function dress(id: string) { paint = id; const c = PAINTS.find((p) => p.id === id)!.colours; LIVERIES[0] = c; TEAMS[0].colour = c[0]; hud?.paint(c[0]); moodStep = -1; accent(c); }
+function dress(id: string) { paint = id; const { colours: c, pattern } = PAINTS.find((p) => p.id === id)!; LIVERIES[0] = c; PATTERNS[0] = pattern; TEAMS[0].colour = c[0]; hud?.paint(c[0]); moodStep = -1; accent(c); }
 /** The interface wears your car's colour. Paint that would vanish on black hands over to the second colour. */
 function accent(c: readonly [string, string, string]) {
   const light = (h: string) => { const n = parseInt(h.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; }, team = light(c[0]) < 0.17 || light(c[0]) > 0.9 ? c[1] : c[0], l = light(team), s = document.documentElement.style;
@@ -284,12 +284,12 @@ function drainEvents(c: Car, team: number) {
   }
 }
 
-/** Time of day follows the leader's share of the race: golden hour, dusk, then under the lamps. */
+/** Time of day follows the leader's share of the race: golden hour, dusk, then under the lamps. Below zero is a clear day that stays put. */
 let moodStep = -1;
 function mood(progress: number) {
-  const step = Math.round(clamp(progress, 0, 1) * 600);
+  const step = progress < 0 ? -2 : Math.round(clamp(progress, 0, 1) * 600);
   if (step === moodStep) return;
-  moodStep = step; const p = step / 600, night = smooth(0.5, 0.72, p);
+  moodStep = step; if (step < 0) { setMood(MOODS.day); look.hype.value = 0.45; return; } const p = step / 600, night = smooth(0.5, 0.72, p);
   setMood(night > 0 ? blendMood(MOODS.dusk, MOODS.night, night) : blendMood(MOODS.golden, MOODS.dusk, smooth(0.16, 0.36, p)));
   look.hype.value = 0.3 + 0.5 * p;
 }
@@ -352,10 +352,11 @@ function frame(dt: number, draw = true) {
   }
   const light = touring || (posing && screen !== 'results') ? settings.light : run.light;
   stage.setCars(cars);
-  mood(light === 'Cycle' ? (touring || (posing && screen !== 'results') ? 0.06 : session.progress) : light === 'Night' ? 1 : light === 'Sunset' ? 0.4 : 0);
+  mood(light === 'Cycle' ? (touring || (posing && screen !== 'results') ? 0.06 : session.progress) : light === 'Night' ? 1 : light === 'Sunset' ? 0.4 : light === 'Day' ? -1 : 0);
   look.wet.value = touring ? (settings.weather === 'Wet' ? 1 : settings.weather === 'Changeable' ? 0.45 : 0) : screen === 'home' || screen === 'garage' ? 0 : session.wet;
   look.time.value = time; look.inside.value = !posing && !touring && settings.view === 'cockpit' ? 1 : 0; const v = session.player.speed;
   stage.ink.speed.value = posing || touring || settings.view === 'tv' ? 0 : smooth(45, 80, v) * 0.78 + clamp(session.player.wake) * 0.32 * smooth(35, 62, v);
+  look.rush.value = posing || touring ? 0 : v; stage.ink.depth.value = posing && !touring ? 8.5 : 0; stage.ink.shutter.value = posing || touring || reducedMotion.matches ? 0 : 0.75;
   fx.fragments.draw();
   const cam = stage.camera, wide = cam.aspect > 1; let lens = 1;
   if (touring && pv) {

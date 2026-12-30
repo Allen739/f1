@@ -1,6 +1,6 @@
 import { clamp, ease, smooth } from '../core/maths.ts';
 import { AIDS_ON, Car, STEP, type Aids, type Controls, type Pose } from '../physics/car.ts';
-import { defaultPace, Driver, wetPace } from '../rivals/driver.ts';
+import { Driver, raceLine, wetPace } from '../rivals/driver.ts';
 import { DAMAGE_SCALE, defaultSetup, type Difficulty, type RaceSetup } from './options.ts';
 import { CAR, type CarSpec } from '../physics/params.ts';
 import { RIVAL_STYLE, TEAMS } from '../rivals/teams.ts';
@@ -54,7 +54,7 @@ export class Session {
   private prev = 0; private travelled = 0; private lineOffset = 10; private trace: Float32Array; private lane: Float32Array; private bestTrace: Float32Array | null = null; private lastCell = 0; private idle: Controls = { steer: 0, throttle: 0, brake: 1 };
 
   constructor(circuit: Circuit, record: SavedBest | null = null, spec: CarSpec = CAR) {
-    this.circuit = circuit; const line = racingLine(circuit, defaultPace); this.line = line;
+    this.circuit = circuit; const line = raceLine(circuit); this.line = line;
     this.player = new Car(circuit, spec); this.spar = new Car(circuit); this.robot = new Driver(circuit, line); this.pilot = new Driver(circuit, line); this.pilot.pace = 0.95;
     this.pilot.traffic = () => (this.raceOn ? this.active : []);
     this.trace = new Float32Array(Math.ceil(circuit.length / 5) + 2); this.lane = new Float32Array(this.trace.length);

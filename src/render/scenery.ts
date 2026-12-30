@@ -1,20 +1,19 @@
 // Scenery for the stadium and airfield venues. Port Maren keeps its own hand-built harbour town in city.ts.
 import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
-import { KERB_WIDTH } from '../track/surface.ts';
 import { Builder, type V3 } from './builder.ts';
 import type { City, Fan } from './city.ts';
 import { frontage } from './grandstand.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
+import { layTrack, signUV, type Dress, type Lamp } from './trackside.ts';
 
-const signUV = (i: number, rows = LETTER_ROWS): [number, number][] => { const a = 1 - (i + 1) / rows, b = 1 - i / rows; return [[0, a], [1, a], [1, b], [0, b]]; };
 const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
 type Sample = { s: number; x: number; y: number; h: number; tx: number; ty: number; k: number };
 
 /** Shared circuit dressing: road, kerbs, barriers, sponsor boards, braking boards, start gantry and grid. */
-function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], signBoards: boolean) {
+function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], lights: Lamp[], dress: Dress) {
   const NS = circuit.n, HALF = circuit.half, WALL = circuit.wall, D = circuit.step, glow = { flag: FLAG.GLOW };
   const S: Sample[] = Array.from({ length: NS }, (_, i) => ({ s: i * D, x: circuit.x[i], y: circuit.y[i], h: circuit.h[i], tx: circuit.tx[i], ty: circuit.ty[i], k: circuit.k[i] }));
   const COARSE = Array.from({ length: Math.ceil(NS / 10) }, (_, i) => i * 10);
@@ -35,28 +34,7 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], si
     for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; g.quad([t0 * w, h - tall, 0], [t1 * w, h - tall, 0], [t1 * w, h, 0], [t0 * w, h, 0], role, { layer: 'flag', seed: ph / 6.3, uv: [[t0, 0], [t1, 0], [t1, 1], [t0, 1]] }); }
     g.pop();
   }
-  // ---- road, kerbs, barriers
-  for (let i = 0; i < NS; i++) {
-    const p = S[i], u0 = p.s, u1 = p.s + D, strip = (o0: number, o1: number, up: number, role: number, o = {}) =>
-      g.quad(P(i, o0, up), P(i, o1, up), P(i + 1, o1, up), P(i + 1, o0, up), role, { uv: [[o0, u0], [o1, u0], [o1, u1], [o0, u1]], ...o });
-    strip(-HALF, HALF, 0, R.ROAD, { layer: 'road', seed: 0 }); strip(HALF - 0.5, HALF - 0.32, 0.02, R.PAINT); strip(-HALF + 0.32, -HALF + 0.5, 0.02, R.PAINT);
-    strip(HALF, HALF + 3.9, -0.02, R.QUAY); strip(-HALF - 3.9, -HALF, -0.02, R.QUAY);
-    for (const side of [1, -1]) {
-      const arr = side > 0 ? circuit.kerbL : circuit.kerbR, e = arr[i], f = arr[(i + 1) % NS]; if (Math.max(e, f) < 0.1) continue; const role = i % 2 ? R.KERB_A : R.KERB_B, o = HALF + KERB_WIDTH;
-      g.quad(P(i, side * (HALF - 0.12), 0.012), P(i, side * o, 0.072 * e + 0.01), P(i + 1, side * o, 0.072 * f + 0.01), P(i + 1, side * (HALF - 0.12), 0.012), role);
-      g.quad(P(i, side * o, 0.072 * e + 0.01), P(i, side * (o + 0.02), -0.04), P(i + 1, side * (o + 0.02), -0.04), P(i + 1, side * o, 0.072 * f + 0.01), role, { ao: 0.7 });
-    }
-    for (const side of [1, -1]) {
-      const o = side * WALL, q = side * (WALL + 0.45);
-      g.quad(P(i, o, -0.1), P(i + 1, o, -0.1), P(i + 1, o, 1.02), P(i, o, 1.02), R.CONCRETE, { ao: [0.7, 0.7, 1, 1] });
-      g.quad(P(i, o, 1.02), P(i + 1, o, 1.02), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE);
-      g.quad(P(i, q, -0.1), P(i + 1, q, -0.1), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE, { ao: 0.7 });
-      if (signBoards && Math.abs(p.k) < 0.009 && i % 16 < 9 && i > 12 && i < NS - 14 && (i % 16 === 0)) {
-        const n = Math.floor(i / 16), id = [0, 5, 1, 6, 2, 7, 3, 4][n % 8], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3][n % 4], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL][n % 4], [[, v0], , [, v1]] = signUV(id), face = o - side * 0.055;
-        for (let k = 0; k < 8; k++) { const u = (q: number) => (side > 0 ? q / 8 : 1 - q / 8); g.quad(P(i + k, face, 0.1), P(i + k + 1, face, 0.1), P(i + k + 1, face, 0.96), P(i + k, face, 0.96), role, { layer: 'sign', role2: ink, uv: [[u(k), v0], [u(k + 1), v0], [u(k + 1), v1], [u(k), v1]] }); } // one piece per wall panel, so a board bends with the wall
-      }
-    }
-  }
+  layTrack(circuit, g, lights, dress);
   // ---- braking boards from the sharpest corners: 100 m and 50 m before each selected stop
   {
     const peaks: { i: number; k: number }[] = [];
@@ -153,8 +131,8 @@ function ridge(farG: Builder, pts: [number, number][], base: number, amp: number
 
 /** Estadio Sol: a football ground inside a fast park circuit, ringed by plazas, parking and city blocks. */
 export function buildStadium(circuit: Circuit): City {
-  const g = new Builder(130), farG = new Builder(), r = rng(29), fans: Fan[] = [];
-  const kit = trackKit(circuit, g, r, fans, true);
+  const g = new Builder(130), farG = new Builder(), r = rng(29), fans: Fan[] = [], lights: Lamp[] = [], calm = (i: number) => Math.abs(circuit.k[i]) < 0.009;
+  const kit = trackKit(circuit, g, r, fans, lights, { apron: { role: R.ACC3, ink: R.HULL, straight: 0, corner: 1, cornerRole: R.ACC1, cornerInk: R.HULL }, band: R.ACC1, pads: [R.ACC1, R.HULL], wire: () => true, boards: (i) => calm(i) && i % 24 < 16 && i > 8, masts: 40, mast: () => true, signs: [[0, R.ACC1, R.HULL], [5, R.CARBON, R.HULL], [1, R.HULL, R.ACC3], [6, R.ACC2, R.CARBON], [2, R.ACC3, R.HULL], [7, R.HULL, R.CARBON], [3, R.CARBON, R.ACC2], [4, R.HULL, R.ACC1]] });
   const { NS, HALF, WALL, D, S, P, nearest, addFan, flagAt, glow } = kit;
   const BASE = 5.2, cx = -20, cy = -55;
   const wob = (x: number, y: number) => Math.sin(x * 0.021 + y * 0.019) * 0.5 + Math.sin(x * 0.011 - y * 0.033 + 1.7) * 0.5;
@@ -351,13 +329,13 @@ export function buildStadium(circuit: Circuit): City {
       farG.box(x, groundH(x, y) - 1 + (7 + ft() * 8) * sc, -y, 6.4 * sc, 1.6 * sc, 6.4 * sc, ft() < 0.6 ? R.ROOF : R.ROOF2, { flag: FLAG.FAR });
     }
   }
-  return { near: g.build(), far: farG.build(), fans };
+  return { near: g.build(), far: farG.build(), fans, lights };
 }
 
 /** Pinar Airfield: a coastal ex-military airbase wrapped around two runways, hangars, a control tower and fuel farm. */
 export function buildAirfield(circuit: Circuit): City {
-  const g = new Builder(130), farG = new Builder(), r = rng(53), fans: Fan[] = [];
-  const kit = trackKit(circuit, g, r, fans, true);
+  const g = new Builder(130), farG = new Builder(), r = rng(53), fans: Fan[] = [], lights: Lamp[] = [], calm = (i: number) => Math.abs(circuit.k[i]) < 0.009;
+  const kit = trackKit(circuit, g, r, fans, lights, { apron: { role: R.ROAD, ink: R.ACC2, straight: 0, corner: 3, cornerRole: R.ACC3, cornerInk: R.ACC2 }, band: R.ACC2, pads: [R.ACC3, R.ACC2], wire: (i, side) => (Math.floor(i / 60) + (side > 0 ? 1 : 0)) % 2 === 0, boards: (i) => calm(i) && i % 32 < 16 && i > 8, masts: 44, mast: () => true, signs: [[0, R.ACC1, R.HULL], [5, R.CARBON, R.HULL], [1, R.HULL, R.ACC3], [6, R.ACC2, R.CARBON], [2, R.ACC3, R.HULL], [7, R.HULL, R.CARBON], [3, R.CARBON, R.ACC2], [4, R.HULL, R.ACC1]] });
   const { NS, HALF, WALL, D, S, P, nearest, addFan, flagAt, glow } = kit;
   const BASE = 4.1;
   const wob = (x: number, y: number) => Math.sin(x * 0.024 + y * 0.016) * 0.5 + Math.sin(x * 0.014 - y * 0.037 + 1.3) * 0.5;
@@ -657,5 +635,5 @@ export function buildAirfield(circuit: Circuit): City {
     ridge(farG, [[-2400, 1200], [-1700, 1500], [-900, 1600], [0, 1550], [900, 1620], [1800, 1500], [2500, 1100]], 150, 120, 1.6, 0.8, R.FAR2);
     ridge(farG, [[-1600, 850], [-1000, 950], [-300, 1000], [500, 960], [1250, 880], [1800, 700]], 80, 65, 2.1, 1.4, R.FAR1);
   }
-  return { near: g.build(), far: farG.build(), fans };
+  return { near: g.build(), far: farG.build(), fans, lights };
 }

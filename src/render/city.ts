@@ -1,18 +1,17 @@
 import * as THREE from 'three/webgpu';
 import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
-import { KERB_WIDTH } from '../track/surface.ts';
 import { START_X } from '../track/circuit.ts';
 import { frontage } from './grandstand.ts';
 import { Builder, type V3 } from './builder.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
 import { buildAirfield, buildStadium } from './scenery.ts';
+import { layTrack, signUV, type Lamp } from './trackside.ts';
 
 /** One spectator. They are drawn as instances and animated on the graphics card. */
 export type Fan = { x: number; y: number; z: number; turn: number; shirt: number; skin: number; tall: number; wave: boolean };
-export type City = { near: { layer: string; geometry: THREE.BufferGeometry }[]; far: { layer: string; geometry: THREE.BufferGeometry }[]; fans: Fan[] };
-export const signUV = (i: number, rows = LETTER_ROWS): [number, number][] => { const a = 1 - (i + 1) / rows, b = 1 - i / rows; return [[0, a], [1, a], [1, b], [0, b]]; };
+export type City = { near: { layer: string; geometry: THREE.BufferGeometry }[]; far: { layer: string; geometry: THREE.BufferGeometry }[]; fans: Fan[]; /** Everything that shines after dark. */ lights: Lamp[] };
 /** Braking boards use the left quarter of their row so the digits keep their natural proportions on a 2:1 panel. */
 const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
@@ -56,7 +55,7 @@ function groundH(x: number, y: number) {
   return lerp(n.p.h - 0.3, h, t) * smooth(-1, 9, x < -240 ? l : 9) - 0.05;
 }
 
-  const g = new Builder(130), farG = new Builder(), r = rng(7), fans: Fan[] = [];
+  const g = new Builder(130), farG = new Builder(), r = rng(7), fans: Fan[] = [], lights: Lamp[] = [];
   const P = (i: number, off: number, up = 0): V3 => { const p = S[((i % NS) + NS) % NS]; return [p.x - p.ty * off, p.h + up, -(p.y + p.tx * off)]; }; // off > 0 = left of travel
 
   /** Lowest the ground may be here to clear the tunnel below it. */
@@ -82,16 +81,17 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   g.at(608, 0, 210); g.lathe([[3.0, 0.5], [2.5, 2.2], [1.8, 9.5], [2.0, 10.1], [1.1, 10.2], [1.1, 12.6], [1.55, 12.8], [1.55, 13.2], [1.1, 13.3], [1.1, 14.2], [0.01, 15.6]], (i) => (i === 3 || i === 6 ? R.LAMP : i === 1 || i === 4 ? R.ACC1 : R.HULL), 12, { flag: FLAG.GLOW }); g.pop();
   for (let x = -10; x < 606; x += 12) { g.box(x, 5.0, 205.4, 0.14, 1.0, 0.14, R.METAL); g.box(x, 5.75, 205.4, 11.5, 0.07, 0.07, R.METAL); }
 
-  // ---- road, lines, kerbs, barriers
+  // ---- road, kerbs, walls, wire and floodlights, then the shell of the tunnel
+  const quayside = (i: number) => circuit.x[i] > -180 && circuit.y[i] < 3;
+  layTrack(circuit, g, lights, {
+    apron: { role: R.QUAY, ink: R.HULL, straight: 0, corner: 1, cornerRole: R.ACC3, cornerInk: R.HULL }, band: R.ACC1, pads: [R.ACC1, R.HULL], masts: 38, mast: () => true,
+    wire: (i, side) => side < 0 && (circuit.y[i] < 3 || circuit.h[i] > 8) && circuit.x[i] < 640, boards: (i) => quayside(i) && i % 20 < 16 || i % 40 < 8,
+    signs: [[1, R.ACC1, R.HULL], [2, R.ACC2, R.CARBON], [0, R.CARBON, R.HULL], [6, R.ACC3, R.HULL], [3, R.HULL, R.ACC1], [5, R.HULL, R.CARBON], [7, R.ACC2, R.CARBON]],
+  });
   for (let i = 0; i < NS; i++) {
-    const p = S[i], u0 = p.s, u1 = p.s + D, strip = (o0: number, o1: number, up: number, role: number, o = {}) =>
-      g.quad(P(i, o0, up), P(i, o1, up), P(i + 1, o1, up), P(i + 1, o0, up), role, { uv: [[o0, u0], [o1, u0], [o1, u1], [o0, u1]], ...o });
-    strip(-HALF, HALF, 0, R.ROAD, { layer: 'road', seed: p.tunnel ? 0.99 : 0 }); strip(HALF - 0.5, HALF - 0.32, 0.02, R.PAINT); strip(-HALF + 0.32, -HALF + 0.5, 0.02, R.PAINT);
-    strip(HALF, 11.5, -0.02, R.QUAY); strip(-11.5, -HALF, -0.02, R.QUAY);
-    for (const side of [1, -1]) { const arr = side > 0 ? circuit.kerbL : circuit.kerbR, e = arr[i], f = arr[(i + 1) % NS]; if (Math.max(e, f) < 0.1) continue; const role = i % 2 ? R.KERB_A : R.KERB_B, o = HALF + KERB_WIDTH;
-      g.quad(P(i, side * (HALF - 0.12), 0.012), P(i, side * o, 0.072 * e + 0.01), P(i + 1, side * o, 0.072 * f + 0.01), P(i + 1, side * (HALF - 0.12), 0.012), role);
-      g.quad(P(i, side * o, 0.072 * e + 0.01), P(i, side * (o + 0.02), -0.04), P(i + 1, side * (o + 0.02), -0.04), P(i + 1, side * o, 0.072 * f + 0.01), role, { ao: 0.7 }); }
-    if (p.tunnel) { // tunnel shell
+    const p = S[i]; if (!p.tunnel) continue;
+    const strip = (o0: number, o1: number, up: number, role: number, o = {}) => g.quad(P(i, o0, up), P(i, o1, up), P(i + 1, o1, up), P(i + 1, o0, up), role, o);
+    { // tunnel shell
       const T = WALL, ribs = i % 4 === 0;
       // Recessed strip lights alternate with dark bays. Exit markers turn vermilion.
       const exit = !S[(i + 25) % NS].tunnel;
@@ -107,17 +107,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
         }
       }
       for (const side of [1, -1]) { g.quad(P(i, side * T, 0), P(i + 1, side * T, 0), P(i + 1, side * T, 4.6), P(i, side * T, 4.6), R.CONCRETE, { ao: 0.5 }); if (ribs) g.quad(P(i, side * (T - 0.1), 4.1), P(i + 1, side * (T - 0.1), 4.1), P(i + 1, side * (T - 0.1), 4.4), P(i, side * (T - 0.1), 4.4), R.LAMP, glow); }
-      g.quad(P(i, T, 4.6), P(i + 1, T, 4.6), P(i + 1, 5, 5.7), P(i, 5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, 5, 5.7), P(i + 1, 5, 5.7), P(i + 1, -5, 5.7), P(i, -5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, -5, 5.7), P(i + 1, -5, 5.7), P(i + 1, -T, 4.6), P(i, -T, 4.6), R.CONCRETE, { ao: 0.35 }); continue; }
-    for (const side of [1, -1]) {
-      const o = side * WALL, q = side * (WALL + 0.45);
-      g.quad(P(i, o, -0.1), P(i + 1, o, -0.1), P(i + 1, o, 1.02), P(i, o, 1.02), R.CONCRETE, { ao: [0.7, 0.7, 1, 1] }); g.quad(P(i, o, 1.02), P(i + 1, o, 1.02), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE); g.quad(P(i, q, -0.1), P(i + 1, q, -0.1), P(i + 1, q, 1.02), P(i, q, 1.02), R.CONCRETE, { ao: 0.7 });
-      const quayside = p.x > -180 && p.y < 3;
-      if (quayside && i % 5 === 0 && i < NS - 5) { // sponsor boards, 8 m each
-        const n = Math.floor(i / 5), id = [1, 2, 0, 6, 3, 5, 7][n % 7], role = [R.ACC1, R.ACC2, R.HULL, R.ACC3, R.ACC1, R.HULL, R.ACC2][n % 7], ink = [R.HULL, R.CARBON, R.ACC1, R.HULL, R.HULL, R.CARBON, R.CARBON][n % 7], [[, v0], , [, v1]] = signUV(id), face = o - side * 0.06;
-        for (let k = 0; k < 4; k++) { const u = (q: number) => (side > 0 ? q / 4 : 1 - q / 4); g.quad(P(i + k, face, 0.08), P(i + k + 1, face, 0.08), P(i + k + 1, face, 0.98), P(i + k, face, 0.98), role, { layer: 'sign', role2: ink, uv: [[u(k), v0], [u(k + 1), v0], [u(k + 1), v1], [u(k), v1]] }); } // one piece per wall panel, so a board bends with the wall
-      }
-      if (side < 0 && i % 2 === 0 && (p.y < 3 || p.h > 8) && p.x < 640) { const b = P(i, q, 1); g.box(b[0], b[1], b[2], 0.09, 2.6, 0.09, R.METAL); for (const y of [1.7, 2.6, 3.5]) { const c = P(i, q, y), d = P(i + 2, q, y); g.quad(c, d, [d[0], d[1] + 0.045, d[2]], [c[0], c[1] + 0.045, c[2]], R.METAL); } }
-    }
+      g.quad(P(i, T, 4.6), P(i + 1, T, 4.6), P(i + 1, 5, 5.7), P(i, 5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, 5, 5.7), P(i + 1, 5, 5.7), P(i + 1, -5, 5.7), P(i, -5, 5.7), R.CONCRETE, { ao: 0.35 }); g.quad(P(i, -5, 5.7), P(i + 1, -5, 5.7), P(i + 1, -T, 4.6), P(i, -T, 4.6), R.CONCRETE, { ao: 0.35 }); }
   }
 
   // ---- braking boards, 100 m and 50 m before the heavy stops, on the outside of the turn
@@ -482,5 +472,5 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       if (tr() < 0.52) pine(x, h, -y, 0.9 + tr() * 0.7); else cypress(x, h, -y, 6.2 + tr() * 5.2);
     }
   }
-  return { near: g.build(), far: farG.build(), fans };
+  return { near: g.build(), far: farG.build(), fans, lights };
 }

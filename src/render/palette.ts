@@ -3,55 +3,58 @@ import { clamp, lerp } from '../core/maths.ts';
 import { ROLE as R, ROLES } from './roles.ts';
 
 /**
- * One hour of a Port Maren evening. Colours are authored as sRGB for readability and linearised when they reach the
- * shaders. Lighting is described with the sun colour and strength, a sky/ground ambient pair, haze, and how far the
- * street lamps and windows have come on.
+ * One time of day. Colours are authored as sRGB for readability and linearised when they reach the shaders. Light is
+ * the sun's colour and strength, a sky and ground pair for shade, what the clouds catch, haze, and how far the lamps are on.
  */
 export type Mood = {
-  ink: string; shade: string; shadeMix: number;
-  sun: [az: number, el: number, on: number]; disc: [az: number, el: number];
-  sunCol: string; sunPow: number; skyAmb: string; gndAmb: string;
+  /** Where sunlight comes from: degrees left of due west, height, and whether it shines. After dark the same direction is the floodlights'. */
+  sun: [az: number, el: number, on: number]; /** Where the sun or moon is drawn. */ disc: [az: number, el: number];
+  sunCol: string; sunPow: number; skyAmb: string; gndAmb: string; ambPow: number;
+  cloud: [sunlit: string, shade: string]; cloudPow: number; high: number;
   fog: [string, string]; fogD: number; sky: string[]; sea: string[]; win: string; lamp: number; pal: Record<string, string>;
 };
-export type Time = 'golden' | 'dusk' | 'night';
+export type Time = 'day' | 'golden' | 'dusk' | 'night';
 /** main, accent, third colour. Kept in step with the privateer teams in rivals/teams.ts. */
 export const LIVERIES: [string, string, string][] = [
   ['#F0342A', '#FFF3DC', '#1D1B4E'], ['#0B7E64', '#F7BA2C', '#FFF3DC'], ['#FFB81A', '#23204F', '#FFF3DC'], ['#2FB0EC', '#FFFFFF', '#1D2A6B'],
   ['#3A45B0', '#FF6A95', '#FFF3DC'], ['#FBF5E6', '#0FA39B', '#23204F'], ['#3C3866', '#CDEB45', '#FBF5E6'], ['#FF86AC', '#7A1238', '#FFF3DC'],
 ];
 
-/** White City: sun-bleached Mediterranean plaster, pastel shutters, a warm peach-to-periwinkle sky and sea haze. */
-const WHITE_CITY: Record<string, string> = {
-  ROAD: '#8C8890', PAINT: '#FBF7F0', KERB_A: '#E8402E', KERB_B: '#FBF7F0', CONCRETE: '#EAE4DB', QUAY: '#E2DAD0',
-  GRASS: '#D5D2BE', FAR1: '#D9CFCB', FAR2: '#DDD3D2', WALL1: '#F6F1E9', WALL2: '#FAF6EF', WALL3: '#EFE8DE', WALL4: '#F3ECE4',
-  ROOF: '#E9DFD4', ROOF2: '#E2D9CF', GLASS: '#7C8296', TREE: '#C3CBB0', TREE2: '#D0D4BC', TRUNK: '#C9B49E',
-  METAL: '#6E6C78', LIGHTMETAL: '#F6F2EC', ACC1: '#E8402E', ACC2: '#F7B32B', ACC3: '#1C8E9A', TYRE: '#2A2933', CARBON: '#33323E',
-  SKIN: '#E3C2A8', HULL: '#FBF8F2', LAMP: '#FFF6E0', RAIN: '#FF3426', STONE: '#D6CCC2', SHUTTER: '#D8D2C8',
-};
-const pal = () => ({ ...WHITE_CITY });
+/** The printed pattern on each livery: kind (0 none, 1 chequer, 2 hexagons, 3 slashes, 4 dots), cell size, and where it starts and ends in metres from the nose. */
+export type Pattern = [kind: number, size: number, from: number, to: number];
+export const PATTERNS: Pattern[] = [[2, 0.1, 2.5, 5.0], [1, 0.12, 1.4, 4.4], [3, 0.24, 1.0, 4.6], [4, 0.09, 1.7, 4.6], [2, 0.13, 1.0, 4.0], [3, 0.16, 2.2, 5.2], [1, 0.09, 2.4, 5.2], [4, 0.12, 0.8, 4.0]];
 
-/** Golden hour, sunset and deep blue night. Direct sun direction shifts only a little so shadows stay coherent. */
+/** What things are made of, in the colour they would be under plain white light. Whitewash stays white; everything round it is a real material. */
+const MATERIALS: Record<string, string> = {
+  ROAD: '#5A5B5F', PAINT: '#EDEBE6', KERB_A: '#C8201A', KERB_B: '#EFECE6', CONCRETE: '#A9A6A0', QUAY: '#8E8A84',
+  GRASS: '#4F6B2C', FAR1: '#4A5D33', FAR2: '#5C6A4A', WALL1: '#F1ECE2', WALL2: '#F6F2EA', WALL3: '#E4CDA4', WALL4: '#DDAE92',
+  ROOF: '#B4613F', ROOF2: '#8F8A84', GLASS: '#2B3440', TREE: '#3D5A24', TREE2: '#5B7430', TRUNK: '#6B5440',
+  METAL: '#4C4E55', LIGHTMETAL: '#B9BBBF', ACC1: '#D8281D', ACC2: '#F2A81D', ACC3: '#127C88', TYRE: '#1B1B1D', CARBON: '#1D1E22',
+  SKIN: '#C99A78', HULL: '#F2F0EB', LAMP: '#FFF4DC', RAIN: '#FF2A1C', STONE: '#9C9284', SHUTTER: '#4E7F86',
+};
+const pal = (over: Record<string, string> = {}) => ({ ...MATERIALS, ...over });
+
+/** Clear day, golden hour, sunset and floodlit night. */
 export const MOODS: Record<Time, Mood> = {
+  day: {
+    lamp: 0, win: '#FFD08A', sun: [52, 41, 1], disc: [52, 41], sunCol: '#FFF0DA', sunPow: 3.5, skyAmb: '#9CC0F2', gndAmb: '#B09C82', ambPow: 1.05,
+    cloud: ['#FFF8EC', '#8FA9CC'], cloudPow: 1.55, high: 1, fog: ['#CFE0F0', '#A9C8E8'], fogD: 5200,
+    sky: ['#FFFFFF', '#EAF4FF', '#B9D7F2', '#8DBEEE', '#4F93DC', '#1F5FB4'], sea: ['#1F7FA6', '#0B4A72', '#FFFFFF', '#BFE4EE'], pal: pal(),
+  },
   golden: {
-    ink: '#2B2A40', shade: '#6A6E9E', shadeMix: 0.5, lamp: 0, win: '#FFD08A', sun: [50, 15, 1], disc: [20, 6.5],
-    sunCol: '#FFD09A', sunPow: 2.0, skyAmb: '#A9BCE8', gndAmb: '#D3AE98',
-    fog: ['#FFD3A2', '#DED3E2'], fogD: 2600,
-    sky: ['#FFF6E2', '#FFCB88', '#FFCBA2', '#E9C6D2', '#A3BEEA', '#6B9DE2'],
-    sea: ['#1C93B4', '#0F6C96', '#FFC98C', '#8FCBD6'], pal: pal(),
+    lamp: 0, win: '#FFD08A', sun: [50, 17, 1], disc: [20, 6.5], sunCol: '#FFC184', sunPow: 5.4, skyAmb: '#8FA9DE', gndAmb: '#B98A68', ambPow: 0.92,
+    cloud: ['#FFC48C', '#7F88B4'], cloudPow: 1.7, high: 0, fog: ['#FFD0A0', '#C9BFD8'], fogD: 3400,
+    sky: ['#FFF3D6', '#FFC274', '#FFD0A4', '#E3C4CC', '#8FB2E2', '#4C7FCC'], sea: ['#1F7E9E', '#0C4766', '#FFC98C', '#A9D3DC'], pal: pal(),
   },
   dusk: {
-    ink: '#2B2A40', shade: '#6A6E9E', shadeMix: 0.5, lamp: 0.38, win: '#FFC46C', sun: [56, 9, 1], disc: [24, 0.4],
-    sunCol: '#FF7C6E', sunPow: 1.15, skyAmb: '#7772C6', gndAmb: '#86588E',
-    fog: ['#FF9E86', '#A58AC0'], fogD: 1350,
-    sky: ['#FFE6B8', '#FF9F72', '#F07C86', '#B26CA8', '#6E5CAE', '#3F4596'],
-    sea: ['#4A4C96', '#34387E', '#FF9F72', '#8A72B4'], pal: pal(),
+    lamp: 0.34, win: '#FFC46C', sun: [56, 9, 1], disc: [24, 0.6], sunCol: '#FF7A5C', sunPow: 3.1, skyAmb: '#6C72C4', gndAmb: '#80506E', ambPow: 0.78,
+    cloud: ['#FF7E66', '#54528E'], cloudPow: 1.5, high: 0, fog: ['#FF9270', '#8E78B4'], fogD: 2100,
+    sky: ['#FFE2AE', '#FF8C58', '#F77E68', '#B7669A', '#5A4FA2', '#2A327C'], sea: ['#3D4A8E', '#1D2560', '#FF9F72', '#9A84BE'], pal: pal(),
   },
   night: {
-    ink: '#0B1230', shade: '#31407A', shadeMix: 0.5, lamp: 1, win: '#FFC46C', sun: [40, 40, 0], disc: [26, 13],
-    sunCol: '#8FA8FF', sunPow: 0.1, skyAmb: '#33449A', gndAmb: '#232758',
-    fog: ['#22306E', '#1B275E'], fogD: 1550,
-    sky: ['#F4F2FF', '#2C3C80', '#222F6C', '#19245A', '#121A48', '#0C1238'],
-    sea: ['#162766', '#0F1A52', '#FFCB7A', '#344E9E'], pal: pal(),
+    lamp: 1, win: '#FFBE66', sun: [38, 58, 0], disc: [26, 15], sunCol: '#8FA8FF', sunPow: 0.1, skyAmb: '#2C3F80', gndAmb: '#2A2A48', ambPow: 0.62,
+    cloud: ['#5C6FA8', '#1D2547'], cloudPow: 0.5, high: 1, fog: ['#26305E', '#151D40'], fogD: 2600,
+    sky: ['#EEF1FF', '#34467E', '#3A3F6E', '#1A2450', '#0B1230', '#050817'], sea: ['#12204A', '#070D26', '#FFCB7A', '#3E5796'], pal: pal(),
   },
 };
 
@@ -65,9 +68,9 @@ export function blendMood(a: Mood, b: Mood, t: number): Mood {
   const out: Record<string, string> = {}; for (const k of Object.keys(a.pal)) out[k] = mixHex(a.pal[k], b.pal[k], t);
   const list = (x: string[], y: string[]) => x.map((h, i) => mixHex(h, y[i], t)), n = (x: number, y: number) => lerp(x, y, t);
   return {
-    ink: mixHex(a.ink, b.ink, t), shade: mixHex(a.shade, b.shade, t), shadeMix: n(a.shadeMix, b.shadeMix),
     sun: [n(a.sun[0], b.sun[0]), n(a.sun[1], b.sun[1]), n(a.sun[2], b.sun[2])], disc: [n(a.disc[0], b.disc[0]), n(a.disc[1], b.disc[1])],
-    sunCol: mixHex(a.sunCol, b.sunCol, t), sunPow: n(a.sunPow, b.sunPow), skyAmb: mixHex(a.skyAmb, b.skyAmb, t), gndAmb: mixHex(a.gndAmb, b.gndAmb, t),
+    sunCol: mixHex(a.sunCol, b.sunCol, t), sunPow: n(a.sunPow, b.sunPow), skyAmb: mixHex(a.skyAmb, b.skyAmb, t), gndAmb: mixHex(a.gndAmb, b.gndAmb, t), ambPow: n(a.ambPow, b.ambPow),
+    cloud: [mixHex(a.cloud[0], b.cloud[0], t), mixHex(a.cloud[1], b.cloud[1], t)], cloudPow: n(a.cloudPow, b.cloudPow), high: n(a.high, b.high),
     fog: [mixHex(a.fog[0], b.fog[0], t), mixHex(a.fog[1], b.fog[1], t)], fogD: n(a.fogD, b.fogD),
     sky: list(a.sky, b.sky), sea: list(a.sea, b.sea), win: mixHex(a.win, b.win, t), lamp: n(a.lamp, b.lamp), pal: out,
   };

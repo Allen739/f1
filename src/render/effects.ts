@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fragments } from './fragments.ts';
 import { clamp, rng } from '../core/maths.ts';
 import type { Stage } from './stage.ts';
-import { enc, hash2, look, T, two } from './surfaces.ts';
+import { enc, film, hash2, keepDistance, look, T, two } from './shade.ts';
 type N = any;
 const {
   attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, Discard, dot, exp, float, floor, fract, int, length,
@@ -55,9 +55,9 @@ export class Effects {
       const bill = now.add(right.mul(qx.mul(size))).add(up.mul(qy.mul(size).mul(aspect))).add(up.mul(size.mul(select(spark, float(0.0), select(flat, float(0.3), float(0.52))))));
       const streak = mix(was, now, P.y.mul(0.5).add(0.5)).add(across.mul(P.x.mul(size)));
       const w = select(spark, streak, bill), q = clip(w).toVar();
-      const xy = varying(P.xy), info = varying(vec4(kind, c.z, age, t)), vop = varying(d.y), vw = varying(q.w);
+      const xy = varying(P.xy), info = varying(vec4(kind, c.z, age, t)), vop = varying(d.y), vw = varying(q.w), lamps = varying(T.Fn(() => stage.light.lampsAt(now))());
       // ---- smoke, dust, steam and flame: soft lit billboards
-      const smokeM = new THREE.NodeMaterial(); smokeM.side = THREE.DoubleSide; smokeM.name = 'smoke'; smokeM.transparent = true; smokeM.depthWrite = false; smokeM.vertexNode = q;
+      const smokeM = new THREE.NodeMaterial(); smokeM.side = THREE.DoubleSide; smokeM.name = 'smoke'; smokeM.transparent = true; smokeM.depthWrite = false; keepDistance(smokeM); smokeM.vertexNode = q;
       smokeM.fragmentNode = two(() => {
         const K = info.x, seed = info.y, age = info.z, tt = info.w, r = length(xy), isSpark = K.greaterThan(0.5).and(K.lessThan(1.5)), isFlame = K.greaterThan(5.5);
         Discard(isSpark.or(r.greaterThan(1.02)));
@@ -72,16 +72,15 @@ export class Effects {
         const Ls = normalize(vec3(dot(look.sun, camR), dot(look.sun, camU), 0.6).add(vec3(0.0001, 0, 0)));
         const nz = sqrt(max(0, float(1).sub(r.mul(r)))), N = normalize(vec3(xy.x, xy.y, nz.add(0.18)));
         const shade = saturate(dot(N, Ls).mul(0.55).add(0.5), 0, 1);
-        const sunC = mix(look.sunCol, vec3(1, 1, 1), float(0.42));
-        const sun = sunC.mul(look.sunOn).mul(shade).mul(1.12);
-        const amb = mix(look.gndAmb, look.skyAmb, xy.y.mul(0.25).add(0.62)).mul(0.85).add(vec3(0.06, 0.06, 0.07));
-        const lit = sun.add(amb).mul(n.mul(0.36).add(0.72)).mul(0.78);
+        const sun = look.sunCol.mul(look.sunOn).add(lamps.mul(1.3)).mul(shade.mul(shade)).mul(0.46);
+        const amb = mix(look.gndAmb, look.skyAmb, xy.y.mul(0.25).add(0.62)).mul(0.8).add(lamps.mul(0.2)); // lit through and through, so its shaded side is never black
+        const lit = sun.add(amb).mul(n.mul(0.5).add(0.62));
         const albedo = select(isFlame, vec3(1.0, 0.42, 0.08),
           select(K.greaterThan(4.5), vec3(0.58, 0.54, 0.48),
           select(K.greaterThan(3.5), vec3(0.19, 0.18, 0.19),
           select(K.greaterThan(2.5), vec3(0.86, 0.89, 0.94),
           select(K.greaterThan(1.5), vec3(0.70, 0.56, 0.40), vec3(0.80, 0.82, 0.86))))));
-        const col = select(isFlame, mix(vec3(1, 0.9, 0.55), vec3(1, 0.25, 0.04), saturate(tt.mul(1.2), 0, 1)), enc(clamp(albedo.mul(lit), 0, 1)));
+        const col = select(isFlame, mix(vec3(1, 0.9, 0.55), vec3(1, 0.25, 0.04), saturate(tt.mul(1.2), 0, 1)), enc(film(albedo.mul(lit).mul(0.8))));
         const near = smoothstep(0.9, 2.6, vw);
         const fade = smoothstep(0, 0.04, tt).mul(float(1).sub(smoothstep(0.32, 0.96, tt)));
         const alpha = den.mul(n.mul(0.36).add(0.64)).mul(vop).mul(fade).mul(near).mul(select(isFlame, float(1.15), float(1.1)));
@@ -89,7 +88,7 @@ export class Effects {
       });
       const smokeMesh = new THREE.Mesh(g, smokeM); stage.add(smokeMesh, 6); this.owned.push(smokeMesh);
       // ---- sparks and flames: additive streaks over the same buffer
-      const sparkM = new THREE.NodeMaterial(); sparkM.side = THREE.DoubleSide; sparkM.name = 'sparks'; sparkM.transparent = true; sparkM.depthWrite = false; sparkM.blending = THREE.AdditiveBlending; sparkM.vertexNode = q;
+      const sparkM = new THREE.NodeMaterial(); sparkM.side = THREE.DoubleSide; sparkM.name = 'sparks'; sparkM.transparent = true; sparkM.depthWrite = false; keepDistance(sparkM, true); sparkM.vertexNode = q;
       sparkM.fragmentNode = two(() => {
         const K = info.x, tt = info.w, r = length(xy);
         Discard(K.lessThan(0.5).or(K.greaterThan(1.5)));
@@ -100,11 +99,11 @@ export class Effects {
       const sparkMesh = new THREE.Mesh(g, sparkM); stage.add(sparkMesh, 7); this.owned.push(sparkMesh);
       void flame; void clip; void atan; void log2;
     }
-    { // tyre marks: from, width; to, strength. They borrow the road's identity so no ink line runs round them
+    { // tyre marks: from, width; to, strength. Laid over the road as a thin dark film
       const g = this.skidGeo; this.skids.setUsage(THREE.DynamicDrawUsage); g.setAttribute('sa', new THREE.InterleavedBufferAttribute(this.skids, 4, 0)); g.setAttribute('sb', new THREE.InterleavedBufferAttribute(this.skids, 4, 4)); g.instanceCount = 0;
-      const a = attribute('sa', 'vec4'), b = attribute('sb', 'vec4'), d = b.xyz.sub(a.xyz), n = normalize(vec3(d.z, 0, d.x.negate())), w = mix(a.xyz, b.xyz, P.y.mul(0.52).add(0.5)).add(n.mul(P.x.mul(a.w))).add(vec3(0, 0.016, 0)), q = clip(w).toVar(), v = varying(vec4(P.x, dot(w.xz, vec2(1, 1)), q.w, b.w)), sh = varying(look.shadowM.mul(vec4(w, 1)).xyz);
-      const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.name = 'skids'; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.vertexNode = q; const lit = stage.sunlight(sh);
-      m.fragmentNode = two(() => { const grain = fract(sin(floor(v.y.mul(5)).mul(12.99).add(floor(v.x.mul(4)).mul(78.2))).mul(4375.5)), edge = abs(v.x).add(grain.mul(0.35)); Discard(edge.greaterThan(v.w.mul(0.9).add(0.35))); const t = lit; return [vec4(enc(look.pal.element(int(0))).mul(mix(vec3(0.52, 0.47, 0.58), vec3(0.36, 0.32, 0.44), v.w)).mul(mix(look.tint, vec3(1), t)), max(t, 0.5)), vec4(0)]; });
+      const a = attribute('sa', 'vec4'), b = attribute('sb', 'vec4'), d = b.xyz.sub(a.xyz), n = normalize(vec3(d.z, 0, d.x.negate())), w = mix(a.xyz, b.xyz, P.y.mul(0.52).add(0.5)).add(n.mul(P.x.mul(a.w))).add(vec3(0, 0.016, 0)), q = clip(w).toVar(), v = varying(vec4(P.x, dot(w.xz, vec2(1, 1)), q.w, b.w));
+      const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.name = 'skids'; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.vertexNode = q; m.transparent = true; m.depthWrite = false; keepDistance(m);
+      m.fragmentNode = two(() => { const grain = fract(sin(floor(v.y.mul(5)).mul(12.99).add(floor(v.x.mul(4)).mul(78.2))).mul(4375.5)), edge = abs(v.x).add(grain.mul(0.35)); Discard(edge.greaterThan(v.w.mul(0.9).add(0.35))); const ribs = abs(fract(v.x.mul(2.5)).sub(0.5)).mul(0.5).add(0.75), soft = smoothstep(1, 0.72, abs(v.x)); return [vec4(enc(look.skyAmb.mul(0.012).add(0.004)), saturate(v.w.mul(0.5).add(0.22).mul(ribs).mul(soft), 0, 0.86)), vec4(0)]; });
       const skidMesh = new THREE.Mesh(g, m); stage.add(skidMesh, 1); this.owned.push(skidMesh);
     }
   }

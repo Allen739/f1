@@ -3,7 +3,7 @@ import { rng } from '../core/maths.ts';
 import type { Car } from '../physics/car.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { makeContact, probe } from '../track/surface.ts';
-import { enc, look, T, two } from './surfaces.ts';
+import { enc, farness, film, look, T, two } from './shade.ts';
 import { ROLE } from './roles.ts';
 import type { Stage } from './stage.ts';
 
@@ -26,13 +26,13 @@ export class Fragments {
   private readonly material: THREE.NodeMaterial;
 
   constructor(stage: Stage) {
-    const {attribute,vec4,varying,cameraProjectionMatrix,cameraViewMatrix,log2,max} = T;
+    const {attribute,vec4,varying,cameraProjectionMatrix,cameraViewMatrix} = T;
     const v = attribute('fragmentPoint','vec4');
     const q = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(v.xyz,1)).toVar();
     const color = varying(look.pal.element(v.w.toInt())), distance = varying(q.w);
     const m = new THREE.NodeMaterial();
     m.name = 'carbon fragments'; m.side = THREE.DoubleSide; m.vertexNode = q;
-    m.fragmentNode = two(() => [vec4(enc(color.mul(0.82)),1),vec4(0.24,0.62,0.45,log2(max(distance,1)).div(12))]);
+    m.fragmentNode = two(() => [vec4(enc(film(color.mul(look.sunCol.mul(look.sunOn).mul(0.4).add(look.skyAmb).add(look.lamp)))),farness(distance)),T.vec4(0)]);
     this.geometry.setAttribute('fragmentPoint',this.vertices);
     this.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(CAPACITY*9),3));
     this.geometry.setDrawRange(0,0);

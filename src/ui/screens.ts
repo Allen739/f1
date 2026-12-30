@@ -26,7 +26,7 @@ export type Page = { wall: string; view?: string; /** Picture behind everything;
 export const money = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-export const LIGHT_NAMES: Record<Light, string> = { Cycle: 'Sunset into night', Day: 'Golden hour', Sunset: 'Dusk', Night: 'Night' };
+export const LIGHT_NAMES: Record<Light, string> = { Cycle: 'Sunset into night', Day: 'Clear day', Sunset: 'Dusk', Night: 'Night' };
 const LIGHT_SHORT: Record<Light, string> = { Cycle: 'Sunset', Day: 'Day', Sunset: 'Dusk', Night: 'Night' };
 const LIGHT_ABOUT: Record<Light, string> = { Cycle: 'The sun goes down as you race. The last lap is under the lamps.', Day: 'Low, warm sun and long shadows all race.', Sunset: 'Pink sky, first lamps coming on.', Night: 'Floodlights, lit windows and dark water.' };
 export const WEATHER_NAMES: Record<Weather, string> = { Dry: 'Dry', Changeable: 'Rain on the way', Wet: 'Wet' };

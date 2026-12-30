@@ -9,6 +9,7 @@ import { MOODS } from './palette.ts';
 
 import { Sectors } from './sectors.ts';
 import { look, makeSurfaces, setMood } from './surfaces.ts';
+import { bakeLamps, loadClouds, makeGrit, makeLeaves, makeMesh, makeWaves, makeWear } from './textures.ts';
 
 /** What the renderer needs to know about one car, already blended between physics steps. World axes: x east, y up, z south. */
 export type CarView = { wings: ArrayLike<number>; lost: ArrayLike<number>; x: number; y: number; z: number; heading: number; pitch: number; roll: number; steer: number; spin: ArrayLike<number>; lift: ArrayLike<number>; team: number; light: number; /** 0 solid, 1 fully broken up into dots */ ghost: number };
@@ -24,10 +25,11 @@ export class Stage {
   readonly renderer: THREE.WebGPURenderer; target!: THREE.RenderTarget; ink!: Ink;
   private sunCam = new THREE.OrthographicCamera(-REGION / 2, REGION / 2, REGION / 2, -REGION / 2, 0, 420); private carCam = new THREE.OrthographicCamera(-CAR_REGION / 2, CAR_REGION / 2, CAR_REGION / 2, -CAR_REGION / 2, 0, 120);
   private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
-  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
+  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private padGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
   private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
-  quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; materials: Record<string, THREE.NodeMaterial> = {}; sunlight!: ReturnType<typeof makeSurfaces>['sunlight'];
-  private letters?: THREE.Texture; private started = false;
+  quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; materials: Record<string, THREE.NodeMaterial> = {}; sunlight!: ReturnType<typeof makeSurfaces>['sunlight']; light!: ReturnType<typeof makeSurfaces>['light'];
+  private letters?: THREE.Texture; private lightMap?: ReturnType<typeof bakeLamps>; private started = false;
+  /** Textures that are the same everywhere, made once. */ private shared?: Record<'grit' | 'wear' | 'waves' | 'leaves' | 'mesh', THREE.Texture>;
 
   constructor(canvas: HTMLCanvasElement, forceWebGL = false) {
     this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, forceWebGL, powerPreference: 'high-performance' });
@@ -59,7 +61,7 @@ export class Stage {
       geometries.add(this.carGeo);
       for (const mat of Object.values(this.materials)) materials.add(mat);
       this.ink?.dispose(); this.target?.dispose(); this.sunMap?.dispose(); this.carMap?.dispose();
-      this.letters?.dispose(); this.letters = undefined;
+      this.letters?.dispose(); this.letters = undefined; this.lightMap?.pools.dispose(); this.lightMap?.heads.dispose();
       for (const g of geometries) g?.dispose();
       for (const m of materials) m.dispose();
     }
@@ -67,15 +69,16 @@ export class Stage {
   }
   async load(circuit: Circuit, quality: Quality, progress: (label: string, share: number) => void) {
     const breathe = () => new Promise((r) => setTimeout(r)); this.teardown(); this.quality = quality;
-    progress('Waking the graphics card', 0.05); if (!this.started) { await this.renderer.init(); this.started = true; } setMood(MOODS.golden);
+    progress('Waking the graphics card', 0.05); if (!this.started) { await this.renderer.init(); this.started = true; } setMood(MOODS.day);
     this.sunMap = this.depthTarget(quality.shadow); this.carMap = this.depthTarget(1024); look.texel.value = 1 / quality.shadow; look.carTexel.value = 1 / 1024;
     const letters = makeLetters(circuit.venue.name); this.letters = letters;
-    const { materials: mats, sunlight } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters }); this.materials = mats; this.sunlight = sunlight;
-    progress(`Building ${circuit.venue.name}`, 0.15); await breathe(); const city = buildCity(circuit);
+    progress('Mixing the asphalt', 0.1); await breathe(); const shared = (this.shared ??= { grit: makeGrit(), wear: makeWear(), waves: makeWaves(), leaves: makeLeaves(), mesh: makeMesh() }), clouds = await loadClouds();
+    progress(`Building ${circuit.venue.name}`, 0.18); await breathe(); const city = buildCity(circuit), map = (this.lightMap = bakeLamps(city.lights)); look.mapO.value.copy(map.origin); look.mapS.value = map.scale;
+    const { materials: mats, sunlight, light } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters, clouds, pools: map.pools, heads: map.heads, ...shared }); this.materials = mats; this.sunlight = sunlight; this.light = light;
     const layers = new Map<string, THREE.BufferGeometry[]>(); for (const { layer, geometry } of [...city.near, ...city.far]) { if (!layers.has(layer)) layers.set(layer, []); layers.get(layer)!.push(geometry); }
     for (const [layer, parts] of layers) {
       const m = new Sectors(Sectors.join(parts), mats[layer]); this.still(m); this.scene.add(m); this.seen.push(m);
-      const solid = parts.filter((g) => g.boundingSphere!.radius < 700); if (layer !== 'road' && solid.length) { const c = new Sectors(solid.length === parts.length ? m.joined : Sectors.join(solid), mats.shadow); this.still(c); this.casters.add(c); this.lit.push(c); }
+      const solid = parts.filter((g) => g.boundingSphere!.radius < 700); if (!['road', 'apron', 'fence'].includes(layer) && solid.length) { const c = new Sectors(solid.length === parts.length ? m.joined : Sectors.join(solid), layer === 'leaf' ? mats.leafShadow : mats.shadow); this.still(c); this.casters.add(c); this.lit.push(c); }
     }
     this.addCrowd(city.fans);
     this.addCars(); this.addBackdrop();
@@ -112,6 +115,7 @@ export class Stage {
   private addCars() {
     const g = buildCar(0), q = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'nrm', 'tag', 'uv']) q.setAttribute(k, g.getAttribute(k)); q.setIndex(g.index);
     this.carData.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 8; i++) q.setAttribute(`row${i}`, new THREE.InterleavedBufferAttribute(this.carData, 4, i * 4)); q.instanceCount = 0; this.carGeo = q;
+    const pad = new THREE.InstancedBufferGeometry(); pad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); pad.setIndex([0, 2, 1, 0, 3, 2]); for (let i = 0; i < 6; i++) pad.setAttribute(`row${i}`, q.getAttribute(`row${i}`)); pad.instanceCount = 0; this.padGeo = pad; const under = new THREE.Mesh(pad, this.materials.under); under.frustumCulled = false; under.renderOrder = 3; this.still(under); this.scene.add(under);
     const m = new THREE.Mesh(q, this.materials.car); m.frustumCulled = false; m.renderOrder = -1; this.still(m); this.scene.add(m); const s = new THREE.Mesh(q, this.materials.carShadow); s.frustumCulled = false; this.still(s); this.carCasters.add(s);
   }
   private addBackdrop() {
@@ -128,7 +132,7 @@ export class Stage {
   resize(w: number, h: number, scale = this.scale) {
     if (!w || !h) return; this.width = w; this.height = h; this.scale = scale; this.renderer.setPixelRatio(1); const s = this.quality.scale * scale, out = Math.min(1, s / 0.8), ow = Math.round(w * out), oh = Math.round(h * out); this.renderer.setSize(ow, oh, false); // well below full size the post pass shrinks too, and the page stretches the result
     const rw = Math.max(64, Math.round(w * s)), rh = Math.max(64, Math.round(h * s));
-    this.target.setSize(rw, rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); look.px.value = rh / 1080; this.ink.resize(rw, rh, ow, oh);
+    this.target.setSize(rw, rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); look.px.value = rh / 1080; look.sharp.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / rh; this.ink.resize(rw, rh, ow, oh);
   }
 
   setCars(cars: CarView[]) {
@@ -137,7 +141,7 @@ export class Stage {
       const F = [ch * cp, sp, -sh * cp], R0 = [sh, 0, ch], U0 = [-ch * sp, cp, sh * sp], Rt = R0.map((v, k) => v * cr - U0[k] * sr), U = R0.map((v, k) => v * sr + U0[k] * cr), P = [c.x, c.y, c.z];
       const o = i * 32, A = this.carData.array; for (let k = 0; k < 3; k++) { A[o + k * 4] = Rt[k]; A[o + k * 4 + 1] = U[k]; A[o + k * 4 + 2] = -F[k]; A[o + k * 4 + 3] = P[k]; } for (let k = 0; k < 4; k++) { A[o + 12 + k] = c.spin[k]; A[o + 16 + k] = c.lift[k]; } A[o + 20] = c.steer; A[o + 21] = c.team; A[o + 22] = Math.min(1.9, c.light) + 2 * Math.round(c.ghost * 8); A.set(c.wings, o + 24); let mask = 0; for (let k = 0; k < 8; k++) if (c.lost[k] > 0.5) mask |= 1 << k; A[o + 28] = mask;
     });
-    this.carData.needsUpdate = true; this.carGeo.instanceCount = cars.length;
+    this.carData.needsUpdate = true; this.carGeo.instanceCount = this.padGeo.instanceCount = cars.length;
   }
 
   /** Point a light camera at a spot, snapped to whole shadow pixels so edges do not crawl, and store the matrix shaders use. */
@@ -160,7 +164,7 @@ export class Stage {
       const near = group.close.boundingSphere!.distanceToPoint(this.camera.position) < 60 * this.quality.scale;
       group.mesh.geometry = near ? group.close : group.distant;
     }
-    this.choose(this.seen, this.camera); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.render(r);
+    this.choose(this.seen, this.camera); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
   }
   /** The car map sees the same light, so its coordinates are the scenery map's scaled and moved. */
   private fitCars() { const a = look.shadowM.value.elements, b = this.carM.elements, k = REGION / CAR_REGION, z = this.sunCam.far / this.carCam.far; look.carFit.value.set(k, b[12] - a[12] * k, b[13] - a[13] * k, 0); look.carFitZ.value.set(z, b[14] - a[14] * z); }

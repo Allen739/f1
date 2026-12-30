@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../core/maths.ts';
 import { wetGrip, type Car, type Controls } from '../physics/car.ts';
 import type { Circuit } from '../track/circuit.ts';
-import type { RacingLine } from '../track/line.ts';
+import { racingLine, type RacingLine } from '../track/line.ts';
 
 /** Follows the racing line through the same controls a player has. */
 export class Driver {
@@ -39,4 +39,7 @@ export class Driver {
 }
 /** The same car on a soaked road: corner speeds and braking follow the grip that is left. */
 export const wetPace = () => ({ ...defaultPace, grip: defaultPace.grip * wetGrip(1), aero: defaultPace.aero * wetGrip(1) });
+/** The dry racing line, worked out once for each circuit: rivals drive it and the road wears along it. */
+const lines = new WeakMap<Circuit, RacingLine>();
+export const raceLine = (c: Circuit) => { let l = lines.get(c); if (!l) lines.set(c, (l = racingLine(c, defaultPace))); return l; };
 export const defaultPace = { grip: 16.0, aero: 0.0068, brake: 0.8, top: 99, accel: (v: number) => Math.min(12.5, 900 / Math.max(v, 1)) - 0.00117 * v * v };
