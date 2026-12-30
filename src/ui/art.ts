@@ -1,10 +1,11 @@
 import { Circuit } from '../track/circuit.ts';
 import { TEAMS } from '../rivals/teams.ts';
+import laps from './telemetry.json' with { type: 'json' };
 
 /** Drawings for the menus, made from the same data the game races on. Every function returns SVG or HTML text. */
 export const esc = (s: string) => s.replace(/[<&"]/g, (c) => (c === '<' ? '&lt;' : c === '&' ? '&amp;' : '&quot;'));
 
-export type CircuitFacts = { path: string; box: string; start: [number, number, number]; km: string; corners: number; climb: number; names: { name: string; x: number; y: number }[] };
+export type CircuitFacts = { path: string; box: string; start: [number, number, number]; km: string; corners: number; climb: number; names: { name: string; x: number; y: number; /** How far round the lap, 0 to 1. */ share: number }[] };
 const facts = new Map<string, CircuitFacts>();
 /** A circuit's outline and headline figures. Worked out once per circuit and kept. */
 export function circuitFacts(id: string): CircuitFacts {
@@ -15,15 +16,34 @@ export function circuitFacts(id: string): CircuitFacts {
   const out = {
     path, box: `${-P} ${-P} ${(w + P * 2).toFixed(0)} ${(h + P * 2).toFixed(0)}`, start: [X(c.x[0]), Y(c.y[0]), (Math.atan2(-c.ty[0], c.tx[0]) * 180) / Math.PI] as [number, number, number],
     km: (c.length / 1000).toFixed(2), corners: c.venue.corners.length, climb: Math.round(Math.max(...c.h) - Math.min(...c.h)),
-    names: c.names.map((n) => { const p = c.point(n.s, 0); return { name: n.name, x: X(p.x), y: Y(p.y) }; }),
+    names: c.names.map((n) => { const p = c.point(n.s, 0); return { name: n.name, x: X(p.x), y: Y(p.y), share: n.s / c.length }; }),
   };
   facts.set(id, out); return out;
 }
-/** The circuit as a painted line. `trace` fills it by a share, for loading; `lap` sends a car round it. */
+/** A quick lap of every circuit: speed and height at even steps, and the share of the lap time gone at each. Made by tools/telemetry.mjs. */
+export type Telemetry = { speed: number[]; height: number[]; share: number[]; time: number };
+export const telemetry = (id: string) => (laps as Record<string, Telemetry>)[id];
+const LAP_SECONDS = 18; // how long the marker takes to run a lap on the map and the chart
+const timing = (t: Telemetry) => `dur="${LAP_SECONDS}s" repeatCount="indefinite" calcMode="linear" keyTimes="${t.share.join(';')}"`;
+/** Slow corners burn red, fast straights are white. */
+const heat = (v: number, lo: number, hi: number) => { const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))), k = t * t * (3 - 2 * t); return `rgb(255,${Math.round(46 + 209 * k)},${Math.round(31 + 224 * k * k)})`; };
+
+/** The circuit from above. `lap` colours it by speed and sends a marker round at racing pace; `trace` fills it by a share, for loading. */
 export function courseMap(id: string, name: string, { lap = false, trace }: { lap?: boolean; trace?: number } = {}) {
-  const f = circuitFacts(id), [sx, sy, a] = f.start;
-  return `<svg class="map" viewBox="${f.box}" role="img" aria-label="Map of ${esc(name)}"><path class="under" d="${f.path}"/><path class="line" d="${f.path}"${trace === undefined ? '' : ` pathLength="1" stroke-dasharray="${Math.max(0.0001, trace)} 1"`}/>
-    <path class="start" d="M0 -26V26" transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)}) rotate(${a.toFixed(1)})"/>${lap ? `<circle class="runner" r="17"><animateMotion dur="14s" repeatCount="indefinite" path="${f.path}"/></circle>` : ''}</svg>`;
+  const f = circuitFacts(id), [sx, sy, a] = f.start, t = telemetry(id); let line = `<path class="line" d="${f.path}"${trace === undefined ? '' : ` pathLength="1" stroke-dasharray="${Math.max(0.0001, trace)} 1"`}/>`, runner = '';
+  if (lap) {
+    const pts = f.path.slice(1, -1).split('L'), n = t.speed.length, lo = Math.min(...t.speed), hi = Math.max(...t.speed);
+    line = Array.from({ length: n }, (_, i) => { const from = Math.floor((i / n) * pts.length), to = Math.floor(((i + 1) / n) * pts.length), part = pts.slice(from, to + 1); if (i === n - 1) part.push(pts[0]); return `<path class="line" style="stroke:${heat(t.speed[i], lo, hi)}" d="M${part.join('L')}"/>`; }).join('');
+    runner = `<circle class="runner" r="13"><animateMotion ${timing(t)} keyPoints="${t.share.map((_, i) => (i / n).toFixed(4)).join(';')}" path="${f.path}"/></circle>`;
+  }
+  return `<svg class="map" viewBox="${f.box}" role="img" aria-label="Map of ${esc(name)}"><path class="under" d="${f.path}"/>${line}<path class="start" d="M0 -30V30" transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)}) rotate(${a.toFixed(1)})"/>${runner}</svg>`;
+}
+/** Speed all the way round, with the hills under it and the slow corners named. The marker keeps time with the one on the map. */
+export function speedTrace(id: string) {
+  const t = telemetry(id), n = t.speed.length, TOP = 350, y = (v: number) => (88 - (v / TOP) * 84).toFixed(1), h0 = Math.min(...t.height), h1 = Math.max(...t.height, h0 + 20), c = circuitFacts(id);
+  const line = t.speed.map((v, i) => `${i ? 'L' : 'M'}${i} ${y(v)}`).join(''), hills = t.height.map((v, i) => `L${i} ${(100 - 5 - ((v - h0) / (h1 - h0)) * 26).toFixed(1)}`).join('');
+  const names: string[] = []; let edge = 0; for (const k of [...c.names].sort((a, b) => a.share - b.share)) { const at = k.share * 100, wide = k.name.length * 0.92 + 1; if (at - wide < edge || at + wide > 100) continue; edge = at + wide; names.push(`<span style="left:${at.toFixed(1)}%">${esc(k.name)}</span>`); }
+  return `<div class="trace" role="img" aria-label="Speed around the lap, from ${Math.min(...t.speed)} to ${Math.max(...t.speed)} kilometres an hour"><svg viewBox="0 0 ${n - 1} 100" preserveAspectRatio="none"><defs><linearGradient id="under-speed" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>${[100, 200, 300].map((v) => `<path class="rule" d="M0 ${y(v)}H${n}"/>`).join('')}<path class="hills" d="M0 100${hills}L${n} 100Z"/><path class="fill" d="${line}L${n} 88L0 88Z"/><path class="speed" d="${line}"/><line class="now" y1="0" y2="88" x1="0" x2="0"><animate attributeName="x1" ${timing(t)} values="${t.share.map((_, i) => i).join(';')}"/><animate attributeName="x2" ${timing(t)} values="${t.share.map((_, i) => i).join(';')}"/></line></svg>${[100, 200, 300].map((v) => `<b style="top:${y(v)}%">${v}</b>`).join('')}${names.join('')}</div>`;
 }
 
 /** A formula car from above, nose to the right, in a 200 by 80 box. Parts carry classes so damage can tint them. */

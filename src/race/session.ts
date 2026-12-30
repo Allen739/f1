@@ -17,6 +17,7 @@ export type Racer = {
   car: Car; driver: Driver; team: number; name: string; colour: string;
   stalled: number; penalty: number; passSide: number; passUntil: number;
   basePace: number; baseOffset: number; nerve: number; lineOffset: number;
+  /** Sectors completed, and when the last one ended. */ split: number; splitAt: number;
   prevS: number; dist: number; lastLap: number; laps: number[]; best: number | null; finished: boolean; finishTime: number;
 };
 /** One row of the qualifying sheet. `slot` is the place on the grid it earns. */
@@ -35,6 +36,8 @@ const QUALIFYING_FIT = 1.04;
 export class Session {
   readonly circuit: Circuit; readonly player: Car; readonly spar: Car; private readonly robot: Driver; readonly pilot: Driver; private readonly line: RacingLine;
   phase: 'grid' | 'drive' | 'done' = 'grid'; lights = 0; wait = 0; time = 0; lapTime = 0; lap = 0; laps: Lap[] = []; best: Lap | null = null; sectors: number[] = [];
+  /** Quickest sectors so far: your own, saved laps included, and anyone's in this run. A sector that has just beaten one is equal to it. */
+  ownSectors = [Infinity, Infinity, Infinity]; allSectors = [Infinity, Infinity, Infinity];
   /** Gap to the best lap at this point of the track, in seconds, and to the sparring car, in metres. */
   delta: number | null = null; gap = 0; aids: Aids = { ...AIDS_ON }; sparOn = true; top = 0; news: News[] = []; revs = 4000;
   /** Best lap before this visit, if one was saved. Shown as BEST and used for the very first ghost delta. */
@@ -65,7 +68,7 @@ export class Session {
       for (let i = 0; i < RIVAL_STYLE.length; i++) {
         const st = RIVAL_STYLE[i], team = TEAMS[i + 1], car = new Car(this.circuit), driver = new Driver(this.circuit, this.line);
         driver.offset = st.offset; this.rivals.push(car); this.rivalColours.push(team.colour);
-        this.racers.push({ stalled: 0, penalty: 0, passSide: 0, passUntil: 0, car, driver, team: i + 1, name: st.name, colour: team.colour, basePace: st.pace, baseOffset: st.offset, nerve: st.nerve, lineOffset: 0, prevS: 0, dist: 0, lastLap: 0, laps: [], best: null, finished: false, finishTime: 0 });
+        this.racers.push({ stalled: 0, penalty: 0, passSide: 0, passUntil: 0, car, driver, team: i + 1, name: st.name, colour: team.colour, basePace: st.pace, baseOffset: st.offset, nerve: st.nerve, lineOffset: 0, split: 0, splitAt: 0, prevS: 0, dist: 0, lastLap: 0, laps: [], best: null, finished: false, finishTime: 0 });
       }
       this.field = [this.player, ...this.rivals];
     }
@@ -93,7 +96,7 @@ export class Session {
       const mine = clamp(Math.round(this.setup.slot), 1, 8) - 1, slots = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => n !== mine), put = (car: Car, slot: number) => car.place(-12 - slot * 9, slot % 2 === 0 ? 3 : -3);
       put(this.player, mine); this.spar.place(4, 3);
       this.racers.forEach((r, i) => {
-        put(r.car, slots[i]); r.penalty = r.stalled = r.passSide = r.passUntil = 0; r.lineOffset = this.behind(r.car.centre.s); r.prevS = r.car.centre.s; r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0;
+        put(r.car, slots[i]); r.penalty = r.stalled = r.passSide = r.passUntil = 0; r.lineOffset = this.behind(r.car.centre.s); r.prevS = r.car.centre.s; r.split = r.splitAt = r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0;
         r.driver.offset = r.baseOffset; r.driver.pace = r.basePace;
       });
       this.active = this.field.slice(); this.position = mine + 1;
@@ -108,7 +111,7 @@ export class Session {
       this.lineOffset = back; this.rolling = true; this.phase = 'drive';
     }
     this.weather();
-    this.best = this.allTime; this.bestTrace = this.allTimeTrace; this.trace.fill(0); this.lane.fill(0); this.lastCell = 0; this.prev = this.player.centre.s; this.news = [];
+    this.best = this.allTime; this.ownSectors = this.best ? [...this.best.sectors] : [Infinity, Infinity, Infinity]; this.allSectors = this.raceOn ? [Infinity, Infinity, Infinity] : [...this.ownSectors]; this.bestTrace = this.allTimeTrace; this.trace.fill(0); this.lane.fill(0); this.lastCell = 0; this.prev = this.player.centre.s; this.news = [];
     this.robot.offset = 0; this.pilot.offset = 0;
   }
   /** Metres from the car back to the start line; only cars on the grid (just behind it) start with any offset. */
@@ -139,7 +142,7 @@ export class Session {
       if (this.raceOn) for (const r of this.racers) r.car.step(this.idle, AIDS_ON);
       if (this.wait > 5 * 0.55 + 0.9) {
         this.phase = 'drive'; this.lights = 0; this.news.push({ kind: 'go', text: 'Go!' });
-        for (const r of this.racers) { r.prevS = r.car.centre.s; r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0; }
+        for (const r of this.racers) { r.prevS = r.car.centre.s; r.split = r.splitAt = r.dist = 0; r.lastLap = 0; r.laps = []; r.best = null; r.finished = false; r.finishTime = 0; }
         if (this.raceOn) this.news.push({ kind: 'info', text: `${this.raceLaps} ${this.raceLaps === 1 ? 'lap' : 'laps'}, ${this.field.length} cars` });
       }
       return;
@@ -205,6 +208,7 @@ export class Session {
         r.stalled = r.passUntil = 0; r.driver.reset(); r.penalty += RECOVER_PENALTY;
       }
       const prog = r.dist - r.lineOffset;
+      const split = Math.floor((prog * SECTORS) / L); if (split > r.split) { const i = (split - 1) % SECTORS; this.allSectors[i] = Math.min(this.allSectors[i], this.time - r.splitAt); r.split = split; r.splitAt = this.time; }
       while (prog >= (r.laps.length + 1) * L && r.laps.length < this.raceLaps) {
         const over = prog - (r.laps.length + 1) * L, cross = this.time + r.penalty - clamp(over / Math.max(ds, 1e-6)) * STEP, lt = Math.max(0, cross - r.lastLap);
         r.laps.push(lt); r.lastLap = cross; if (r.best === null || lt < r.best) r.best = lt;
@@ -298,7 +302,7 @@ export class Session {
       this.news.push({ kind: 'lap', text: formatTime(time), good }); this.lap++; this.lapTime = over; this.sectors = []; this.lastCell = 0; this.delta = null;
     }
   }
-  private sector() { const done = this.sectors.reduce((a, b) => a + b, 0), t = this.lapTime - done, i = this.sectors.length, old = this.best?.sectors[i]; this.sectors.push(t); if (old !== undefined && i < SECTORS - 1) this.news.push({ kind: 'sector', text: `S${i + 1} ${t - old <= 0 ? '−' : '+'}${Math.abs(t - old).toFixed(3)}`, good: t <= old }); }
+  private sector() { const done = this.sectors.reduce((a, b) => a + b, 0), t = this.lapTime - done, i = this.sectors.length, old = this.best?.sectors[i]; this.sectors.push(t); this.ownSectors[i] = Math.min(this.ownSectors[i], t); this.allSectors[i] = Math.min(this.allSectors[i], t); if (old !== undefined && i < SECTORS - 1) this.news.push({ kind: 'sector', text: `S${i + 1} ${t - old <= 0 ? '−' : '+'}${Math.abs(t - old).toFixed(3)}`, good: t <= old }); }
 
   /** Where the ghost of the best lap is now. Returns false when there is no ghost to show. */
   ghost(out: Pose): boolean {

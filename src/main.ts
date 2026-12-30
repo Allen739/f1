@@ -65,7 +65,12 @@ function bestAt(id: string) {
 }
 function applySettings() { session.aids = { ...settings.aids }; rig.baseFov = settings.fov; rig.view = settings.view; sound.setMuted(!settings.sound); sound.setLevels(settings.volume, settings.engineVolume, settings.effectsVolume); saveSettings(settings); }
 /** Dress the car in a paint scheme: the 3D car, the race display and the menus all read these colours. */
-function dress(id: string) { paint = id; const c = PAINTS.find((p) => p.id === id)!.colours; LIVERIES[0] = c; TEAMS[0].colour = c[0]; hud?.paint(c[0]); moodStep = -1; }
+function dress(id: string) { paint = id; const c = PAINTS.find((p) => p.id === id)!.colours; LIVERIES[0] = c; TEAMS[0].colour = c[0]; hud?.paint(c[0]); moodStep = -1; accent(c); }
+/** The interface wears your car's colour. Paint that would vanish on black hands over to the second colour. */
+function accent(c: readonly [string, string, string]) {
+  const light = (h: string) => { const n = parseInt(h.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; }, team = light(c[0]) < 0.17 || light(c[0]) > 0.9 ? c[1] : c[0], l = light(team), s = document.documentElement.style;
+  s.setProperty('--team', team); s.setProperty('--team-lit', l > 0.42 ? team : `color-mix(in srgb, ${team} ${Math.round(100 - (0.42 - l) * 110)}%, #fff)`); s.setProperty('--team-ink', l > 0.56 ? '#000' : '#fff');
+}
 
 // ---- menus
 function runState(): RunState | null {
@@ -103,7 +108,7 @@ const quiet = () => { sound.setPaused(true); hud.setPaused(true); };
 function focus(k: string) {
   if (confirm && k !== confirm) { confirm = null; queueMicrotask(() => render()); }
   if (k.startsWith('pick:') && isVenueId(k.slice(5)) && k.slice(5) !== pick) { pick = k.slice(5); menu.refreshView(); }
-  if (k.startsWith('buy:')) part = k.slice(4) as UpgradeKey; if (k === 'paint') part = 'paint'; else if (trail.at(-1) === 'garage' && paint !== career.paint && k.startsWith('buy:')) { dress(career.paint); queueMicrotask(() => render()); }
+  if (k.startsWith('buy:') && part !== k.slice(4)) { part = k.slice(4) as UpgradeKey; menu.refreshView(); } if (k === 'paint' && part !== 'paint') { part = 'paint'; menu.refreshView(); } else if (trail.at(-1) === 'garage' && paint !== career.paint && k.startsWith('buy:')) { dress(career.paint); queueMicrotask(() => render()); }
 }
 const cycle = <V>(all: readonly V[], now: V, dir: number) => all[(all.indexOf(now) + (dir || 1) + all.length) % all.length];
 const AIDS = { aidsSteering: 'steering', aidsTraction: 'traction', aidsAbs: 'abs', aidsAuto: 'autoGears' } as const;
@@ -186,7 +191,7 @@ async function start(kind: 'race' | 'trial' | 'qualify', season: boolean) {
 }
 function begin() {
   reward = null; sheet = null; if (run.kind === 'race') session.startRace(run.setup); else if (run.kind === 'qualify') session.qualify(run.setup); else session.practice(settings.company === 'Practice car', settings.company === 'Ghost', run.setup);
-  clearRun(); resume();
+  clearRun(); resume(); menu.wipe();
 }
 function restart() { if (run.kind === 'look') return; begin(); }
 function pause() { if (!running) return; running = false; input.clear(); quiet(); go('pause', []); }
@@ -201,7 +206,7 @@ function finish() {
   } else if (session.raceOn) {
     session.settle(); const out = awardRace(career, session.results(), { season: run.season, scale: PRIZE_SCALE[session.difficulty] }); career = out.career; reward = out.reward; saveCareer(); sound.fanfare(reward.place);
   }
-  resultTime = 0; go('results', []);
+  resultTime = 0; go('results', []); menu.wipe();
 }
 function clearRun() { for (const m of mark) m.on = false; debt.fill(0); steamDebt.fill(0); oilDebt.fill(0); fx.clear(); hud.clearToasts(); rig.cut(); input.clear(); }
 

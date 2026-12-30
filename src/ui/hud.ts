@@ -16,7 +16,7 @@ export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).to
 export class Hud {
   readonly root = el('hud no-race'); private t: Record<string, Txt> = {}; private q = (s: string) => this.root.querySelector(s) as HTMLElement; private map: { x: (v: number) => number; y: (v: number) => number };
   private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private rivals: HTMLElement[]; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private bars: Bar[]; private mapH: number; private revClass = ''; private lampsOn = -1;
-  private ersBox: HTMLElement; private ersClass = ''; private ersSay = ''; private rows: Row[]; private spotter: HTMLElement; private deltaBox: HTMLElement;
+  private ersBox: HTMLElement; private ersClass = ''; private ersSay = ''; private rows: Row[]; private spotter: HTMLElement; private deltaBox: HTMLElement; private sectors: { el: HTMLElement; text: Txt; look: string }[];
   private fast = 0; private slow = 0; private tower = 0; private clock = 0; private toasts: Live[] = [];
 
   constructor(circuit: Circuit, parent: HTMLElement) {
@@ -26,7 +26,7 @@ export class Hud {
     this.root.innerHTML = `
       <div class="tl"><div class="place box"><div class="pos" data-t="pos">1</div><div class="lap"><span data-t="lapLabel">Lap</span><b data-t="lap">1</b></div></div>
         <div class="tower" aria-hidden="true">${TEAMS.map((t, i) => `<div class="${i === 0 ? 'me' : ''}" style="--c:${t.colour}"><b></b><i></i>${t.short}<em></em></div>`).join('')}</div></div>
-      <div class="tr"><div class="box clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="box times"><i>Best</i><em data-t="best">${NONE}</em><i>Last</i><em data-t="last">${NONE}</em></div><div class="delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="damage" data-t="damage" role="status"></div></div>
+      <div class="tr"><div class="box clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="sectors" aria-hidden="true"><div></div><div></div><div></div></div><div class="box times"><i>Best</i><em data-t="best">${NONE}</em><i>Last</i><em data-t="last">${NONE}</em></div><div class="delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="damage" data-t="damage" role="status"></div></div>
       <div class="bl"><svg viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}" aria-hidden="true"><path d="${d}Z" class="edge"/><path d="${d}Z" class="road"/><path d="M${sx} ${sy - 8}V${sy + 8}" class="line"/></svg>${'<div class="dot rival" aria-hidden="true"></div>'.repeat(7)}<div class="dot spar"></div><div class="dot you"></div></div>
       <div class="br"><div class="tyres" role="group" aria-label="Tyre temperatures">${'<i></i>'.repeat(4)}</div><div class="pedals"><i class="th" title="Throttle"></i><i class="bk" title="Brake"></i></div><div class="box dash"><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="ers" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Battery 100 percent"><i></i></div><div class="revs"><i></i></div></div></div>
       <div class="spotter" aria-hidden="true"><i></i><i></i></div><div class="next-turn" data-t="next"></div>
@@ -34,6 +34,7 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>('[data-t]').forEach((e) => (this.t[e.dataset.t!] = new Txt(e)));
     const all = (s: string) => [...this.root.querySelectorAll<HTMLElement>(s)];
     this.rev = this.q('.revs i'); this.you = this.q('.you'); this.spar = this.q('.dot.spar'); this.lamps = all('.lights i'); this.tyres = all('.tyres i'); this.rivals = all('.dot.rival'); this.tow = this.q('.tow'); this.toastBox = this.q('.toasts'); this.ersBox = this.q('.ers'); this.spotter = this.q('.spotter'); this.deltaBox = this.q('.delta');
+    this.sectors = all('.sectors > div').map((el) => ({ el, text: new Txt(el), look: '' }));
     this.rows = all('.tower > div').map((e) => ({ el: e, place: new Txt(e.querySelector('b')!), gap: new Txt(e.querySelector('em')!), at: -1 }));
     this.bars = [new Bar(this.q('.th'), 'Y'), new Bar(this.q('.bk'), 'Y'), new Bar(this.rev, 'X'), new Bar(this.q('.ers i'), 'X')];
     this.tyres.forEach((e, i) => { e.setAttribute('role', 'img'); e.setAttribute('aria-label', `${TYRES[i]} tyre: cool`); });
@@ -57,6 +58,8 @@ export class Hud {
     this.root.classList.toggle('no-race', !s.raceOn); const last = s.laps.at(-1), driving = s.phase === 'drive';
     this.t.pos.set(String(s.position)); this.t.lapLabel.set(s.qualifying ? 'Qualifying' : 'Lap'); this.t.lap.set(s.raceOn ? `${Math.min(s.raceLaps, s.lap + 1)} of ${s.raceLaps}` : s.qualifying ? (s.runningUp ? 'Run-up' : 'Flying lap') : String(s.lap + 1));
     const best = s.raceOn || s.qualifying ? s.best : s.allTime; this.t.best.set(best ? formatTime(best.time) : NONE); this.t.last.set(last ? formatTime(last.time) : NONE);
+    // this lap's sectors as they are set, or the last lap's until the first new one: purple beats everyone's best here, green your own
+    const set = s.sectors.length ? s.sectors : last?.sectors ?? [], live = s.sectors.length || !last ? s.sectors.length : -1; this.sectors.forEach((q, i) => { const v = set[i], own = s.ownSectors[i], look = v === undefined ? (i === live && driving ? 'live' : '') : v <= s.allSectors[i] + 1e-6 ? 'best' : v <= own + 1e-6 ? 'good' : 'slow'; q.text.set(v === undefined ? '–' : v.toFixed(1)); if (look !== q.look) q.el.className = q.look = look; });
     const d = s.delta; this.t.delta.set(d === null ? '' : `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); this.deltaBox.classList.toggle('good', d !== null && d <= 0); this.deltaBox.classList.toggle('none', d === null);
     const showSpar = s.sparOn && !s.raceOn && driving; this.t.gap.set(s.awaitingClassification ? 'Checking penalties' : showSpar ? `Practice car ${Math.abs(s.gap).toFixed(0)} m ${s.gap >= 0 ? 'ahead' : 'behind'}` : '');
     const { frontDamage, rearDamage } = p, notes = p.faults.map(sentence); if (!notes.length && p.damage > 0.03) notes.push(`${frontDamage >= rearDamage ? 'Front' : 'Rear'} damage ${Math.round(Math.max(frontDamage, rearDamage) * 100)}%`);
