@@ -1,10 +1,10 @@
-// What an upgrade is worth, how much slower a wet lap is, and how qualifying times compare with race pace: node tests/balance.ts venue
-import { Circuit } from '../src/track/circuit.ts';
-import { lineTime, racingLine } from '../src/track/line.ts';
-import { Car, STEP, AIDS_ON } from '../src/physics/car.ts';
-import { defaultPace, Driver, wetPace } from '../src/rivals/driver.ts';
-import { Session } from '../src/race/session.ts';
-import { noUpgrades, specFor, UPGRADE_KEYS } from '../src/physics/upgrades.ts';
+// What an upgrade is worth, how much slower a wet lap is, and how qualifying times compare with race pace: node tools/measure/balance.ts venue
+import { Circuit } from '../../src/track/circuit.ts';
+import { lineTime, racingLine } from '../../src/track/line.ts';
+import { Car, STEP, AIDS_ON } from '../../src/physics/car.ts';
+import { defaultPace, Driver, wetPace } from '../../src/rivals/driver.ts';
+import { Session } from '../../src/race/session.ts';
+import { noUpgrades, specFor, UPGRADE_KEYS } from '../../src/physics/upgrades.ts';
 const c = new Circuit(2, process.argv[2]), line = racingLine(c, defaultPace), wetLine = racingLine(c, wetPace());
 /** Second lap of a driver who asks the car for everything it has, at the pace its grip allows. */
 const lap = (spec: ReturnType<typeof specFor>, wet = 0) => {

@@ -1,27 +1,50 @@
 {
   "name": "aftergrid",
-  "private": true,
   "version": "0.0.0",
+  "private": true,
+  "description": "A formula-style racing game that runs in the browser, built with Three.js and nothing downloaded.",
+  "license": "MIT",
+  "author": "Allen739",
+  "homepage": "https://github.com/Allen739/f1#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Allen739/f1.git"
+  },
+  "bugs": "https://github.com/Allen739/f1/issues",
+  "keywords": [
+    "game",
+    "racing",
+    "threejs",
+    "webgpu",
+    "webgl",
+    "tsl",
+    "typescript"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "node tests/browser/preview.mjs gl",
-    "test": "node --test tests/physics.test.ts tests/rules.test.ts tests/season.test.ts tests/corridor.test.ts",
-    "laps": "node tests/laps.ts",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "study": "vite studies/art-directions --port 5188",
-    "flow": "node tests/browser/flow.mjs gl",
-    "menu": "node tests/browser/menu.mjs gl",
-    "touch": "node tests/browser/touch.mjs gl",
-    "venues": "node tests/browser/venues.mjs gl"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "node --test \"tests/*.test.ts\"",
+    "test:browser": "node tests/browser/menus.mjs && node tests/browser/race.mjs && node tests/browser/venues.mjs && node tests/browser/touch.mjs",
+    "measure:frame": "node tools/measure/frame.mjs",
+    "measure:laps": "node tools/measure/laps.ts",
+    "measure:balance": "node tools/measure/balance.ts"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

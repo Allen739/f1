@@ -1,10 +1,10 @@
-// Where a frame's time goes, pass by pass: node tests/browser/passes.mjs gl|gpu [seconds into the lap] [venue] [light]
-import { open, URL_BASE } from './look.mjs';
-const [, , kind, at = '64'] = process.argv, { browser, page } = await open(kind); await page.goto(URL_BASE + '?fixed' + (process.argv[4] ? `&venue=${process.argv[4]}` : '')); await page.waitForFunction(() => window.saltline?.menu?.showing === 'home', null, { timeout: 50000 }); await page.evaluate((light) => { saltline.settings.light = light; return saltline.start('race', false); }, process.argv[5] ?? 'Cycle');
+// Where a frame's time goes, pass by pass: node tools/measure/passes.mjs gl|gpu [seconds into the lap] [venue] [light]
+import { open, URL_BASE } from '../lib/browser.mjs';
+const [, , kind, at = '64'] = process.argv, { browser, page } = await open(kind); await page.goto(URL_BASE + '?fixed' + (process.argv[4] ? `&venue=${process.argv[4]}` : '')); await page.waitForFunction(() => window.aftergrid?.menu?.showing === 'home', null, { timeout: 50000 }); await page.evaluate((light) => { aftergrid.settings.light = light; return aftergrid.start('race', false); }, process.argv[5] ?? 'Cycle');
 console.log(kind, `${at}s`, JSON.stringify(await page.evaluate(async (at) => {
-  const g = window.saltline, s = g.stage, r = s.renderer; g.state.auto = true; g.skip(at); await g.finish();
+  const g = window.aftergrid, s = g.stage, r = s.renderer; g.state.auto = true; g.skip(at); await g.finish();
   const time = async (f, n = 24, rounds = 3) => { let best = 1e9; for (let k = 0; k < rounds; k++) { const t = performance.now(); for (let i = 0; i < n; i++) { f(i); if (i % 4 === 3) await new Promise((q) => { const c = new MessageChannel(); c.port1.onmessage = q; c.port2.postMessage(0); }); } await g.finish(); best = Math.min(best, (performance.now() - t) / n); } return +best.toFixed(1); };
   const scene = () => { r.setRenderTarget(s.target); r.clear(); r.render(s.scene, s.camera); }, out = { frame: await time(() => g.frame(0)), ink: await time(() => s.ink.render(r)), scene: await time(scene) };
-  out.carShadow = await time(() => { r.setRenderTarget(s.carMap); r.clear(); r.render(s.carCasters, s.carCam); }); out.cityShadow = await time(() => { r.setRenderTarget(s.sunMap); r.clear(); r.render(s.casters, s.sunCam); });
+  out.carShadow = await time(() => { r.setRenderTarget(s.carMap); r.clear(); r.render(s.carCasters, s.carCam); }); out.cityShadow = await time(() => { r.setRenderTarget(s.sunMaps[0]); r.clear(); r.render(s.casters, s.sunCam); });
   const without = {}; for (const m of ['plain', 'facade', 'sign', 'road', 'apron', 'fence', 'leaf', 'car', 'crowd', 'sky', 'sea'].filter((m) => s.materials[m])) { const mat = s.materials[m]; const full = await time(scene, 16, 2); mat.visible = false; without[m] = +(full - await time(scene, 16, 2)).toFixed(1); mat.visible = true; } return { ...out, savedWithout: without };
 }, +at))); await browser.close();

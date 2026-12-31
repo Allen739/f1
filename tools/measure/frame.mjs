@@ -1,10 +1,10 @@
 // What a frame costs, corrected for how fast the graphics chip was allowed to run.
-//   node tests/browser/pace.mjs [venue] [light] [gl|gpu] [size]
+//   node tools/measure/frame.mjs [venue] [light] [gl|gpu] [size]
 // A busy laptop holds the chip back, so raw milliseconds say as much about the other programs as about the game. On AMD
 // under Linux the real clock can be read while the frames are drawn; `full` is the same work at the chip's top speed.
 // Shadows are timed apart because they are redrawn every 20 metres: they show up as a hitch, not in the average.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { open, URL_BASE } from './look.mjs';
+import { open, URL_BASE } from '../lib/browser.mjs';
 
 const [venue = 'port-maren', light = 'Day', api = 'gl', size = '1920x1080'] = process.argv.slice(2);
 const card = readdirSync('/sys/class/drm').filter((n) => /^card\d+$/.test(n)).map((n) => `/sys/class/drm/${n}/device`).find((d) => existsSync(`${d}/pp_dpm_sclk`));
@@ -12,15 +12,15 @@ const top = card ? Math.max(...[...readFileSync(`${card}/pp_dpm_sclk`, 'utf8').m
 const probe = card ? readdirSync(`${card}/hwmon`).map((h) => `${card}/hwmon/${h}/freq1_input`).find(existsSync) : null, clock = () => +readFileSync(probe, 'utf8') / 1e6;
 
 const { browser, page } = await open(api, size); await page.goto(URL_BASE + `?${api === 'gl' ? 'gl&' : ''}fixed&venue=${venue}`);
-await page.waitForFunction(() => window.saltline?.menu?.showing === 'home', null, { timeout: 60000 });
-await page.evaluate(async (light) => { saltline.settings.light = light; await saltline.start('race', false); saltline.state.auto = true; }, light);
+await page.waitForFunction(() => window.aftergrid?.menu?.showing === 'home', null, { timeout: 60000 });
+await page.evaluate(async (light) => { window.aftergrid.settings.light = light; await window.aftergrid.start('race', false); window.aftergrid.state.auto = true; }, light);
 
 const rows = [];
 for (let k = 0; k < 7; k++) {
-  await page.evaluate(async (s) => { saltline.skip(s); saltline.frame(0); await saltline.finish(); }, k ? 9 : 4);
+  await page.evaluate(async (s) => { window.aftergrid.skip(s); window.aftergrid.frame(0); await window.aftergrid.finish(); }, k ? 9 : 4);
   const seen = [], timer = probe ? setInterval(() => seen.push(clock()), 40) : null;
   const [frame, shadow, shapes] = await page.evaluate(async () => {
-    const g = window.saltline, s = g.stage, breathe = () => new Promise((q) => { const c = new MessageChannel(); c.port1.onmessage = q; c.port2.postMessage(0); });
+    const g = window.aftergrid, s = g.stage, breathe = () => new Promise((q) => { const c = new MessageChannel(); c.port1.onmessage = q; c.port2.postMessage(0); });
     const time = async (n, before) => { const t = performance.now(); for (let i = 0; i < n; i++) { before?.(); g.frame(0); if (i % 3 === 2) await breathe(); } await g.finish(); return (performance.now() - t) / n; };
     await time(6); const a = [], b = []; for (let q = 0; q < 3; q++) { a.push(await time(10)); b.push(await time(5, () => s.refreshShadows())); }
     const mid = (l) => l.sort((x, y) => x - y)[1]; return [mid(a), mid(b), s.renderer.info.render.triangles];

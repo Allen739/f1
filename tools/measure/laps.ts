@@ -1,8 +1,8 @@
 // Drives the car round without a screen and prints what a race engineer would ask for.
-import { Car, STEP, AIDS_ON, AIDS_OFF } from '../src/physics/car.ts';
-import { Circuit } from '../src/track/circuit.ts';
-import { lineTime, racingLine } from '../src/track/line.ts';
-import { defaultPace, Driver } from '../src/rivals/driver.ts';
+import { Car, STEP, AIDS_ON, AIDS_OFF } from '../../src/physics/car.ts';
+import { Circuit } from '../../src/track/circuit.ts';
+import { lineTime, racingLine } from '../../src/track/line.ts';
+import { defaultPace, Driver } from '../../src/rivals/driver.ts';
 const c = new Circuit(2), t0 = performance.now(), line = racingLine(c, defaultPace); console.log(`track ${c.length.toFixed(0)} m; line in ${(performance.now() - t0).toFixed(0)} ms, ideal ${lineTime(c, line).toFixed(1)} s`);
 for (const [name, aids, pace] of [['aids on', AIDS_ON, 1], ['aids on, 94%', AIDS_ON, 0.94], ['aids off, 94%', { ...AIDS_OFF, autoGears: true }, 0.94]] as const) {
   const car = new Car(c), d = new Driver(c, line); d.pace = pace; car.place(0, 0); let lap = 0, start = 0, prev = 0, walls = 0, top = 0, maxLat = 0, maxBrake = 0, off = 0, slip = 0; const laps: number[] = [], mins: string[] = []; let falling = true, last = 0;

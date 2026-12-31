@@ -1,4 +1,4 @@
-// Draws the Aftergrid typeface from strokes and writes it as font files: node tools/typeface.mjs
+// Draws the Aftergrid typeface from strokes and writes it as font files: node tools/make/typeface.mjs
 // Every letter is an original drawing: a path of straight strokes with squared, rounded corners. One set of
 // drawings makes all three weights, because positions are shares of the letter's box rather than fixed numbers.
 import { writeFileSync } from 'node:fs';
@@ -206,4 +206,4 @@ function ttf(m) {
   w.tag('wOFF'); w.u32(0x10000); w.u32(total); w.u16(N); w.u16(0); w.u32(offset); w.u16(1); w.u16(0); for (let i = 0; i < 5; i++) w.u32(0); for (const q of packed) { w.tag(q.t); w.u32(q.at); w.u32(q.z.length); w.u32(q.d.length); w.u32(q.c); }
   const file = Buffer.alloc(total); w.done().copy(file); for (const q of packed) q.z.copy(file, q.at); return { file, n: chars.length };
 }
-for (const m of MASTERS) { const { file, n } = ttf(m), path = new URL(`../src/ui/fonts/${m.file}.woff`, import.meta.url); writeFileSync(path, file); console.log(`${m.file}.woff`, n, 'characters', (file.length / 1024).toFixed(1), 'kB'); }
+for (const m of MASTERS) { const { file, n } = ttf(m), path = new URL(`../../src/ui/fonts/${m.file}.woff`, import.meta.url); writeFileSync(path, file); console.log(`${m.file}.woff`, n, 'characters', (file.length / 1024).toFixed(1), 'kB'); }

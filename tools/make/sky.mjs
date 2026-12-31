@@ -1,8 +1,8 @@
 // Bakes the cloud panorama the sky and the car reflections use: sunlight through a real volume of cumulus, marched once here so
-// the game only has to look it up. Everything is generated; nothing is downloaded. Run: node tools/sky.mjs
+// the game only has to look it up. Everything is generated; nothing is downloaded. Run: node tools/make/sky.mjs
 // The picture holds four grey bands, top to bottom: lit by a low sun, lit by a high sun, how much cloud covers the sky, and light from the open sky.
 import { writeFileSync } from 'node:fs';
-import { open } from '../tests/browser/look.mjs';
+import { open } from '../lib/browser.mjs';
 const W = 2048, H = 512, TILE = 64;
 const { browser, page } = await open('gl', '640x360'); await page.goto('about:blank');
 const FRAG = `#version 300 es
@@ -53,4 +53,4 @@ const data = await page.evaluate(async ([FRAG, W, H, TILE]) => {
   [0, 1, 2, 3].forEach((k, band) => { const s = k === 2 ? 1 : top[k === 3 ? 2 : k]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, o = ((band * H + (H - 1 - y)) * W + x) * 4, v = Math.sqrt(Math.max(0, Math.min(1, all[i + k] / s))) * 255; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; } });
   cx.putImageData(im, 0, 0); const b = await out.convertToBlob({ type: 'image/webp', quality: 0.86 }), buf = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s);
 }, [FRAG, W, H, TILE]);
-await browser.close(); const out = Buffer.from(data, 'base64'); writeFileSync(new URL('../public/textures/clouds.webp', import.meta.url), out); console.log(`clouds.webp ${(out.length / 1024).toFixed(0)} kB`);
+await browser.close(); const out = Buffer.from(data, 'base64'); writeFileSync(new URL('../../public/textures/clouds.webp', import.meta.url), out); console.log(`clouds.webp ${(out.length / 1024).toFixed(0)} kB`);

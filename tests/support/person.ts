@@ -1,5 +1,5 @@
 // A rough stand-in for a person on a keyboard: keys are on or off, everything is seen late, and they guess ahead to make up for it.
-import { AIDS_OFF, AIDS_ON, STEP, type Aids, type Controls } from '../src/physics/car.ts'; import { rampKeys, type Keys } from '../src/physics/keys.ts'; import { Session } from '../src/race/session.ts'; import { Circuit } from '../src/track/circuit.ts'; import { rng } from '../src/core/maths.ts';
+import { AIDS_OFF, AIDS_ON, STEP, type Aids, type Controls } from '../../src/physics/car.ts'; import { rampKeys, type Keys } from '../../src/physics/keys.ts'; import { Session } from '../../src/race/session.ts'; import { Circuit } from '../../src/track/circuit.ts'; import { rng } from '../../src/core/maths.ts';
 export type Person = { delay: number; pace: number; guess: number; slop: number; pad?: boolean };
 export function drivePerson(circuit: Circuit, who: Person, aids: Aids, laps = 3, seed = 1) {
   const s = new Session(circuit), r = rng(seed), hands: Controls = { steer: 0, throttle: 0, brake: 0 }, keys: Keys = { left: false, right: false, gas: false, brake: false }, seen: Controls[] = []; s.aids = { ...aids }; s.sparOn = false; s.pilot.pace = who.pace; let hits = 0, hard = 0, last = -99, slip = 0, spun = 0, slow = 0, bias = 0; const where: string[] = [];

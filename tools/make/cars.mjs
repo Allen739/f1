@@ -1,14 +1,14 @@
-// Photographs the real car from straight above, in every team's colours and every paint, for the menus: node tools/cars.mjs [outdir]
+// Photographs the real car from straight above, in every team's colours and every paint, for the menus: node tools/make/cars.mjs [outdir]
 // Needs the dev server (npm run dev) and Chrome. Run it again whenever the car model, the paint shader or the colours change.
 // The options screen is open while it works: that is where the driver is sitting in the car. The scene keeps each pixel's distance in alpha and cars write 0 there, so alpha turned round is a clean cut-out.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { open, URL_BASE } from '../tests/browser/look.mjs';
+import { open, URL_BASE } from '../lib/browser.mjs';
 
-const out = process.argv[2] ?? new URL('../public/cars/', import.meta.url).pathname; mkdirSync(out, { recursive: true });
+const out = process.argv[2] ?? new URL('../../public/cars/', import.meta.url).pathname; mkdirSync(out, { recursive: true });
 const { browser, page, problems } = await open('gl', '1280x720');
-await page.goto(`${URL_BASE}?gl&fixed&quality=high&venue=pinar-airfield`); await page.waitForFunction(() => window.saltline?.menu?.showing === 'home', null, { timeout: 60000 });
+await page.goto(`${URL_BASE}?gl&fixed&quality=high&venue=pinar-airfield`); await page.waitForFunction(() => window.aftergrid?.menu?.showing === 'home', null, { timeout: 60000 });
 const shots = await page.evaluate(async () => {
-  const { PAINTS } = await import('/src/race/paints.ts'), g = window.saltline, s = g.stage, r = s.renderer, W = 1560, H = 640, UP = 160, TALL = 2.54, MID = 0.2; g.state.manual = true; g.settings.light = 'Day'; g.use('go:options', 0); const list = [];
+  const { PAINTS } = await import('/src/race/paints.ts'), g = window.aftergrid, s = g.stage, r = s.renderer, W = 1560, H = 640, UP = 160, TALL = 2.54, MID = 0.2; g.state.manual = true; g.settings.light = 'Day'; g.use('go:options', 0); const list = [];
   const still = new Float64Array(8), pose = (team) => ({ x: 0, y: 90, z: 0, heading: 0, pitch: 0, roll: 0, steer: 0, spin: new Float64Array(4).fill(0.2), lift: new Float64Array(4), team, light: 0.25, ghost: 0, wings: still, lost: still });
   const take = async (name, team) => {
     g.frame(0); s.setCars([pose(team)]); s.driver(null); const k = s.camera; k.position.set(MID, 90 + UP, 0); k.up.set(0, 0, -1); k.lookAt(MID, 90, 0); k.fov = (2 * Math.atan(TALL / 2 / UP) * 180) / Math.PI; k.near = 100; k.far = 400; k.updateProjectionMatrix(); s.resize(W, H, 1); k.aspect = W / H; k.updateProjectionMatrix();
