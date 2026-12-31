@@ -140,9 +140,17 @@ export function makeSurfaces(maps: Maps) {
         col.addAssign(mix(look.fog1, look.sky.element(int(3)), 0.45).mul(f.mul(gloss.mul(0.55))).mul(vAo));
       }
       if (kind === 'road' || kind === 'apron') If(look.wet.greaterThan(0.01), () => { // standing water: darker stones and the world upside down in it
-        const w = look.wet, still = grit(W.xz.mul(0.045), float(1)).w, pool = smoothstep(float(0.72).sub(w.mul(0.3)), float(0.84).sub(w.mul(0.22)), still), r = texture(maps.waves, W.xz.mul(0.31).add(vec2(look.time.mul(0.21), look.time.mul(-0.17)))).level(lod(dist, 0.31, 256)), n = normalize(vec3(r.x.sub(0.5).mul(0.05), 1, r.y.sub(0.5).mul(0.05)).add(N.mul(vec3(1, 0, 1)).mul(pool.oneMinus().mul(0.35))));
+        const w = look.wet.mul(kind === 'road' ? mix(float(1), float(0.22), step(0.9, fSeed)) : float(1)), still = grit(W.xz.mul(0.045), float(1)).w, g2 = grit(W.xz.mul(0.62), lod(dist, 0.62)).z, pool = smoothstep(float(0.72).sub(w.mul(0.3)), float(0.84).sub(w.mul(0.22)), still), r = texture(maps.waves, W.xz.mul(0.31).add(vec2(look.time.mul(0.21), look.time.mul(-0.17)))).level(lod(dist, 0.31, 256)), n = normalize(vec3(r.x.sub(0.5).mul(0.05), 1, r.y.sub(0.5).mul(0.05)).add(N.mul(vec3(1, 0, 1)).mul(pool.oneMinus().mul(0.35)))).toVar();
+        If(dist.lessThan(30).and(w.greaterThan(0.3)), () => { // rings where drops land
+          for (const k of [0, 1]) { const p = W.xz.mul(2.6 + k * 1.3).add(k * 5.1), id = floor(p), h = hash2(id.add(k * 13)), t = fract(look.time.mul(1.5).add(h)), o = vec2(hash2(id.add(3.3)), hash2(id.add(8.1))).sub(0.5).mul(0.4), d = fract(p).sub(0.5).sub(o), r = length(d), ring = sin(r.sub(t.mul(0.42)).mul(46)).mul(smoothstep(0.07, 0.0, abs(r.sub(t.mul(0.42))))).mul(t.oneMinus()).mul(step(h, w)); n.addAssign(vec3(d.x, 0, d.y).div(max(r, 0.02)).mul(ring).mul(smoothstep(30, 8, dist)).mul(0.2)); }
+          n.assign(normalize(n));
+        });
         const R = V.negate().add(n.mul(max(dot(V, n), 0.02).mul(2))), F = pow(float(1).sub(max(dot(V, n), 0)), 5).mul(0.92).add(0.03);
         col.mulAssign(mix(float(1), mix(float(0.62), float(0.42), pool), w)); col.addAssign(mirrorAt(R, W, 2.5).mul(F).mul(mix(float(0.55), float(1), pool)).mul(w));
+        If(look.lamp.greaterThan(0.2), () => { // lamps smeared down the road towards you, the way wet tarmac pulls every light into a stripe
+          const s = vec3(0, 0, 0).toVar(), go = R.xz.div(max(length(R.xz), 0.05)); for (const [m, k] of [[7, 0.5], [15, 1], [27, 0.9], [44, 0.6]]) { const h = texture(maps.heads, W.xz.add(go.mul(m)).sub(look.mapO).mul(look.mapS)).level(1).xyz; s.addAssign(h.mul(h).mul(k)); }
+          col.addAssign(s.mul(look.lamp).mul(w).mul(mix(float(0.35), float(1), pool)).mul(g2.mul(0.7).add(0.5)).mul(0.5).mul(smoothstep(0.75, 0.2, abs(V.y))));
+        });
       });
       const shine = L.mul(float(0.9).add(look.lamp.mul(1.1))); col.assign(mix(col, shine, fGlow)); if (kind === 'facade') col.addAssign(glow);
       const out = air(col, W, dist); return cover === null ? out : vec4(out.xyz, cover);

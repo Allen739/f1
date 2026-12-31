@@ -12,8 +12,9 @@ import { CALENDAR, rivalEdge, UNQUALIFIED_SLOT } from './race/season.ts';
 import { Session, formatTime, type QualifyingTime } from './race/session.ts';
 import { TEAMS } from './rivals/teams.ts';
 import { CameraRig, VIEWS } from './render/cameras.ts';
+import { Rain } from './render/rain.ts';
 import { Effects } from './render/effects.ts';
-import { LIVERIES, PATTERNS, MOODS, blendMood } from './render/palette.ts';
+import { LIVERIES, PATTERNS, MOODS, blendMood, overcast, type Mood } from './render/palette.ts';
 import { previewShots, previewView, type PreviewView } from './render/preview.ts';
 import { QUALITY, Stage, type CarView } from './render/stage.ts';
 import { frameShowroom, type Showroom } from './render/showroom.ts';
@@ -37,7 +38,7 @@ let career: Career = parseCareer(stored((s) => s.getItem(CAREER_KEY) ?? s.getIte
 const saveCareer = () => stored((s) => s.setItem(CAREER_KEY, serialiseCareer(career)));
 
 // ---- what is loaded and what is being driven
-let circuit = new Circuit(2, settings.venue), session = newSession(circuit), rig = new CameraRig(circuit), clock = new FixedClock(STEP), hud: Hud, fx: Effects;
+let circuit = new Circuit(2, settings.venue), session = newSession(circuit), rig = new CameraRig(circuit), clock = new FixedClock(STEP), hud: Hud, fx: Effects, rain: Rain;
 let running = false, ready = false, loading = false, time = 0, lastLights = 0;
 /** The run on track now: what kind it is, whether it counts for the season, and the light it is held in. */
 let run: { kind: Purpose | 'qualify'; season: boolean; light: Light; setup: Partial<RaceSetup> } = { kind: 'look', season: false, light: settings.light, setup: {} };
@@ -216,9 +217,9 @@ async function load(id: string, then: () => void) {
   loading = true; ready = running = false; input.clear(); input.menuOpen = true; const t0 = performance.now(), progress = (l: string, s: number) => menu.progress(id, l, s);
   try {
     progress('Drawing the circuit', 0.02); await new Promise((r) => setTimeout(r, 30));
-    if (hud) { quiet(); fx.dispose(); hud.destroy(); circuit = new Circuit(2, id); session = newSession(circuit); rig = new CameraRig(circuit); clock = new FixedClock(STEP); }
+    if (hud) { quiet(); fx.dispose(); rain.dispose(); hud.destroy(); circuit = new Circuit(2, id); session = newSession(circuit); rig = new CameraRig(circuit); clock = new FixedClock(STEP); }
     lastLights = 0; time = 0; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = dyn.worst = 0;
-    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); hud = new Hud(circuit, ui); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, dyn.scale);
+    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); rain = new Rain(stage); hud = new Hud(circuit, ui); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, dyn.scale);
     session.practice(false); applySettings(); rig.update(stage.camera, session.player, session.player.pose, 0, 0, false); stage.setCars([view(session.player.pose, 0, 0)]); await stage.warm(progress);
     probeState.loadMs = performance.now() - t0; last = performance.now(); loading = false; ready = true; refreshProbe(probeParts()); then();
   } catch (e) { loading = false; ready = false; console.error(e); menu.fail(e instanceof Error ? e.message : String(e)); }
@@ -244,7 +245,8 @@ function effects(c: Car, base: number, player: boolean) {
     const x = P.x + ch * X[i] - sh * Y[i], y = P.y + sh * X[i] + ch * Y[i], h = P.wheelH[i], m = mark[base + i], sl = c.slide[i] * clamp(c.load[i] / 1800, 0, 1.4), hard = smooth(1.6, 7, sl);
     if (hard > 0.12 && c.contact[i].kind !== Ground.Apron) { if (!m.on) { m.on = true; m.x = x; m.y = y; m.h = h; } else if (Math.hypot(x - m.x, y - m.y) > 0.55) { fx.skid(m.x, m.h, -m.y, x, h, -y, i < 2 ? 0.14 : 0.19, hard); m.x = x; m.y = y; m.h = h; } } else m.on = false;
     debt[base + i] += STEP * (hard > 0.25 ? 10 + 26 * hard : 0); if (debt[base + i] > 1) { debt[base + i] = 0; fx.smoke(x, h, -y, wx, -wy, hard, time); }
-    if (c.contact[i].kind === Ground.Apron && c.speed > 9) { debt[base + i] += STEP * 7; if (debt[base + i] > 1) { debt[base + i] = 0; fx.dust(x, h, -y, wx, -wy, time); } }
+    if (i > 1 && c.wet > 0.05 && c.speed > 12) { debt[base + i] += STEP * c.wet * smooth(12, 60, c.speed) * (player ? 15 : 24); if (debt[base + i] > 1) { debt[base + i] = 0; fx.spray(x - ch * 0.4, h, -(y - sh * 0.4), wx, -wy, smooth(12, 75, c.speed), player, time); } }
+    if (c.wet < 0.4 && c.contact[i].kind === Ground.Apron && c.speed > 9) { debt[base + i] += STEP * 7; if (debt[base + i] > 1) { debt[base + i] = 0; fx.dust(x, h, -y, wx, -wy, time); } }
   }
   if (c.hit.floor > 0.16 && Math.random() < 0.4) fx.sparks(P.x - ch * 1.2, P.h, -(P.y - sh * 1.2), wx, -wy, 1, time);
   const impact = Math.max(c.hit.wall, c.hit.bump);
@@ -286,11 +288,11 @@ function drainEvents(c: Car, team: number) {
 
 /** Time of day follows the leader's share of the race: golden hour, dusk, then under the lamps. Below zero is a clear day that stays put. */
 let moodStep = -1;
-function mood(progress: number) {
-  const step = progress < 0 ? -2 : Math.round(clamp(progress, 0, 1) * 600);
-  if (step === moodStep) return;
-  moodStep = step; if (step < 0) { setMood(MOODS.day); look.hype.value = 0.45; return; } const p = step / 600, night = smooth(0.5, 0.72, p);
-  setMood(night > 0 ? blendMood(MOODS.dusk, MOODS.night, night) : blendMood(MOODS.golden, MOODS.dusk, smooth(0.16, 0.36, p)));
+function mood(progress: number, wet: number) {
+  const step = progress < 0 ? -2 : Math.round(clamp(progress, 0, 1) * 600), cloud = Math.round(smooth(0, 0.7, wet) * 60), key = step * 100 + cloud, sky = (m: Mood) => setMood(cloud ? blendMood(m, overcast(m), cloud / 60) : m);
+  if (key === moodStep) return;
+  moodStep = key; if (step < 0) { sky(MOODS.day); look.hype.value = 0.45; return; } const p = step / 600, night = smooth(0.5, 0.72, p);
+  sky(night > 0 ? blendMood(MOODS.dusk, MOODS.night, night) : blendMood(MOODS.golden, MOODS.dusk, smooth(0.16, 0.36, p)));
   look.hype.value = 0.3 + 0.5 * p;
 }
 
@@ -354,12 +356,12 @@ function frame(dt: number, draw = true) {
   }
   const light = touring || (posing && screen !== 'results') ? settings.light : run.light;
   stage.setCars(cars);
-  mood(light === 'Cycle' ? (touring || (posing && screen !== 'results') ? 0.06 : session.progress) : light === 'Night' ? 1 : light === 'Sunset' ? 0.4 : light === 'Day' ? -1 : 0);
   look.wet.value = touring ? (settings.weather === 'Wet' ? 1 : settings.weather === 'Changeable' ? 0.45 : 0) : screen === 'home' || screen === 'garage' ? 0 : session.wet;
+  mood(light === 'Cycle' ? (touring || (posing && screen !== 'results') ? 0.06 : session.progress) : light === 'Night' ? 1 : light === 'Sunset' ? 0.4 : light === 'Day' ? -1 : 0, look.wet.value);
   look.time.value = time; look.inside.value = !posing && !touring && settings.view === 'cockpit' ? 1 : 0; const v = session.player.speed;
   stage.ink.speed.value = posing || touring || settings.view === 'tv' ? 0 : smooth(45, 80, v) * 0.78 + clamp(session.player.wake) * 0.32 * smooth(35, 62, v);
   look.rush.value = posing || touring ? 0 : v; stage.ink.depth.value = posing && !touring ? 8.5 : 0; stage.ink.shutter.value = posing || touring || reducedMotion.matches ? 0 : 0.75;
-  fx.fragments.draw();
+  fx.fragments.draw(); stage.ink.drops.value = still || settings.view === 'tv' && !posing ? 0 : look.wet.value * (posing || touring ? 0.35 : 1) * (1 - rain.roof.value);
   const cam = stage.camera, wide = cam.aspect > 1; let lens = 1;
   if (touring && pv) {
     const fov = cam.aspect < 1.2 ? Math.min(92, (pv.fov * 1.12) / Math.max(0.62, cam.aspect)) : pv.fov;
@@ -376,7 +378,7 @@ function frame(dt: number, draw = true) {
     if (settings.view === 'tv') { eye.set(p.x, p.h, -p.y); lens = Math.min(1, Math.tan((cam.fov * Math.PI) / 360) / 0.577); } else eye.copy(cam.position);
   }
   probeState.camera?.(cam); stage.ink.lens.value = lens; cam.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); if (touring) ahead.multiplyScalar(0.5); else if (posing) ahead.multiplyScalar(0.12); else if (settings.view === 'tv') ahead.multiplyScalar(0.3);
-  stage.render(eye, ahead);
+  rain.update(running || touring || posing ? dt : 0, look.wet.value, !touring && !posing && circuit.tunnel[session.player.centre.index] === 1); stage.render(eye, ahead);
 
   const c = auto ? session.pilot.out : input.controls, me = session.player;
   hud.update(session, c.throttle, c.brake, running ? dt : 0);

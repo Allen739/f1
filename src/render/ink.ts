@@ -6,6 +6,7 @@ const { abs, clamp, cos, dot, float, floor, Fn, fract, If, length, log, max, min
 export type Ink = {
   render(r: THREE.WebGPURenderer): void; resize(w: number, h: number, outW: number, outH: number): void; dispose(): void;
   /** Extra stretch at speed, 0 to 1. */ speed: { value: number }; /** Flash and jolt of an impact. */ shake: { value: number }; focus: { value: THREE.Vector2 }; lens: { value: number };
+  /** Rain on the lens, 0 to 1. */ drops: { value: number };
   /** Metres at which the background starts to go soft; 0 leaves everything sharp. Used behind the menus. */ depth: { value: number };
   /** How long the shutter stays open, in sixtieths of a second. 0 turns motion blur off. */ shutter: { value: number };
   /** Tell the pass where the camera is this frame, so it knows how everything still has moved across the picture. */ aim(c: THREE.PerspectiveCamera): void;
@@ -24,7 +25,7 @@ export function makeInk(colour: THREE.Texture): Ink {
   const quarter = small('bloom quarter'), eighth = small('bloom eighth'), spread = small('bloom');
   const texel = uniform(new THREE.Vector2(1, 1)) as N, qTexel = uniform(new THREE.Vector2(1, 1)) as N, eTexel = uniform(new THREE.Vector2(1, 1)) as N, aspect = uniform(16 / 9) as N;
   const speed = uniform(0) as N, flash = uniform(0) as N, focus = uniform(new THREE.Vector2(0.5, 0.45)) as N, lens = uniform(1) as N, depth = uniform(0) as N, shutter = uniform(0.75) as N, moving = uniform(0) as N;
-  const was = uniform(new THREE.Matrix4()) as N, fit = uniform(new THREE.Vector2(1, 1)) as N, crisp = uniform(0.08) as N;
+  const was = uniform(new THREE.Matrix4()) as N, fit = uniform(new THREE.Vector2(1, 1)) as N, crisp = uniform(0.08) as N, drops = uniform(0) as N;
   const pass = (body: () => N) => { const m = new THREE.NodeMaterial(); m.depthTest = m.depthWrite = false; m.fragmentNode = Fn(body)(); return m; };
   const at = (uv: N) => texture(colour, uv).level(0);
 
@@ -49,6 +50,14 @@ export function makeInk(colour: THREE.Texture): Ink {
       const r = smoothstep(depth, depth.mul(3.6), dist).mul(0.0105).toVar();
       If(r.greaterThan(0.0004), () => { const sum = c.mul(c).toVar(), n = float(1).toVar(); for (let k = 0; k < 18; k++) { const a = float(k * 2.39996).add(noise.mul(6.283)), q = Math.sqrt((k + 0.6) / 18), s = at(uv.add(vec2(cos(a).div(aspect), sin(a)).mul(r.mul(q)))), w = smoothstep(0.004, 0.03, s.a).mul(max(max(s.r, s.g), s.b).pow(3).mul(2.2).add(0.4)); sum.addAssign(s.rgb.mul(s.rgb).mul(w)); n.addAssign(w); } c.assign(pow(sum.div(n), vec3(0.5))); });
     });
+    // raindrops on the lens: each bends the view behind it upside down, sits for a moment, then runs off
+    If(drops.greaterThan(0.02), () => {
+      for (const [size, share, k] of [[7, 0.34, 0], [15, 0.42, 1]] as const) {
+        const p = uv.mul(vec2(aspect, 1)).mul(size).add(k * 7.3), id = floor(p), h = hash2(id.add(k * 31)), life = look.time.mul(h.mul(0.22).add(0.2)).add(h.mul(17)), turn = fract(life), g = hash2(id.add(floor(life).mul(3.7)).add(11)), o = vec2(g.sub(0.5), hash2(id.sub(floor(life))).sub(0.5)).mul(0.52);
+        const d = fract(p).sub(0.5).sub(o).sub(vec2(0, turn.mul(turn).mul(0.12))), r = length(d.mul(vec2(1, 0.86))), big = g.mul(0.11).add(0.07).mul(smoothstep(1, 0.7, turn)), on = step(g, drops.mul(share)).mul(smoothstep(big, big.mul(0.72), r));
+        If(on.greaterThan(0.01), () => { const q = d.div(max(big, 0.01)), s = at(clamp(uv.sub(q.mul(vec2(0.055, 0.075))), 0.002, 0.998)).rgb; c.assign(mix(c, s.mul(q.y.mul(-0.22).add(0.98)).add(smoothstep(0.35, 0, length(q.add(vec2(0.35, 0.42)))).mul(0.16)), on.mul(0.9))); });
+      }
+    });
     // light spilling in the lens, added in linear light
     const glow = texture(spread.texture, uv).rgb, lin = c.mul(c).add(glow.mul(vec3(1, 0.96, 0.9)).mul(mix(float(0.5), float(0.85), look.lamp))); c.assign(pow(max(lin, 0), vec3(0.5)));
     // colour: a gentle film curve, cool shade and warm light
@@ -60,7 +69,7 @@ export function makeInk(colour: THREE.Texture): Ink {
   const quad = new THREE.QuadMesh(final), eye = new THREE.Vector3(), gaze = new THREE.Quaternion(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), M = new THREE.Matrix4(); let seen = 0;
   void select; void step; void abs; void focus;
   return {
-    speed, shake: flash, focus, lens, depth, shutter,
+    speed, shake: flash, focus, lens, depth, shutter, drops,
     aim(cam) {
       const now = performance.now() / 1000, dt = now - seen; cam.matrixWorld.decompose(P, Q, one); fit.value.set(1 / cam.projectionMatrix.elements[0], 1 / cam.projectionMatrix.elements[5]);
       const cut = dt <= 0 || dt > 1 || P.distanceTo(eye) / dt > CUT_SPEED || Q.angleTo(gaze) / dt > CUT_TURN; moving.value = cut || shutter.value <= 0 ? 0 : 1;

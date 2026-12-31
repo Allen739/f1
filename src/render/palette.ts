@@ -76,6 +76,12 @@ export function blendMood(a: Mood, b: Mood, t: number): Mood {
   };
 }
 
+/** The same hour under rain cloud: the sun gone behind it, light from everywhere, colour drained out of the sky, the distance closing in. */
+export function overcast(m: Mood): Mood {
+  const lum = (h: string) => { const v = rgb(h); return v.x * 0.3 + v.y * 0.59 + v.z * 0.11; }, grey = (h: string, keep: number, dim: number) => { const l = Math.min(1, lum(h) * dim), c = [l * 0.95, l * 0.99, l * 1.06].map((v) => Math.round(Math.min(1, v) * 255).toString(16).padStart(2, '0')).join(''); return mixHex('#' + c, h, keep); };
+  return { ...m, sunCol: grey(m.sunCol, 0.35, 1), sunPow: m.sunPow * 0.2, skyAmb: grey(m.skyAmb, 0.25, 1), gndAmb: grey(m.gndAmb, 0.3, 0.86), ambPow: m.ambPow * (1.12 - 0.12 * m.lamp), cloud: [grey(m.cloud[0], 0.2, 0.62), grey(m.cloud[1], 0.2, 0.66)], cloudPow: m.cloudPow * 0.72, fog: [grey(m.fog[0], 0.2, 0.78), grey(m.fog[1], 0.2, 0.78)], fogD: Math.min(m.fogD, 950), sky: m.sky.map((h, i) => grey(h, 0.12, i < 2 ? 0.5 : 0.8)), sea: m.sea.map((h) => grey(h, 0.35, 0.8)), lamp: Math.max(m.lamp, 0.34) };
+}
+
 /** sRGB hex to the vector the shader lights. Kept as readable sRGB for everything outside the materials. */
 export const rgb = (h: string) => { const n = parseInt(h.slice(1), 16); return new THREE.Vector3((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 /** The same colour in linear working space, where the white-city lighting is mixed. */

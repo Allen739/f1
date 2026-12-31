@@ -9,7 +9,7 @@ const {
   log2, max, mix, select, sin, cos, smoothstep, sqrt, step, varying, vec2, vec3, vec4, atan, normalize, abs, clamp: saturate,
 } = T;
 
-const PUFFS = 1200, SKIDS = 1400, STRIDE = 16;
+const PUFFS = 1600, SKIDS = 1400, STRIDE = 16;
 const quad = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
 /** Soft value noise for the billows, evaluated in the sprite's own rotating frame. */
 const vnoise = (p: N) => {
@@ -127,6 +127,8 @@ export class Effects {
   smoke(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.42, y + 0.05, z + (r() - 0.5) * 0.42, vx * 0.34 + (r() - 0.5) * 1.8, 0.3 + r() * 0.8 + amount * 0.5, vz * 0.34 + (r() - 0.5) * 1.8, 1.25 + r() * 1.15 + amount * 0.55, 0.4 + amount * 0.32 + r() * 0.16, 0, t, 0.4 + amount * 0.28 + r() * 0.1, 0.45 + amount * 0.55 + r() * 0.25, (r() - 0.5) * 1.5); }
   /** Dry sandy dust kicked up on the apron. */
   dust(x: number, y: number, z: number, vx: number, vz: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.5, y + 0.04, z + (r() - 0.5) * 0.5, vx * 0.24 + (r() - 0.5) * 1.6, 0.25 + r() * 0.6, vz * 0.24 + (r() - 0.5) * 1.6, 1.1 + r() * 1.0, 0.34 + r() * 0.25, 2, t, 0.3 + r() * 0.1, 0.12 + r() * 0.18, (r() - 0.5) * 0.7); }
+  /** Water thrown up behind the rear tyres: a fine white wall that hangs in the slipstream. */
+  spray(x: number, y: number, z: number, vx: number, vz: number, amount: number, own: boolean, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.5, y + 0.1, z + (r() - 0.5) * 0.5, vx * 0.62 + (r() - 0.5) * 2.4, 1.1 + r() * 1.6 + amount * 1.7, vz * 0.62 + (r() - 0.5) * 2.4, 0.6 + r() * 0.45 + amount * 0.5, 0.5 + amount * 0.75 + r() * 0.3, 3, t, (own ? 0.1 : 0.17) + amount * 0.09, 0.5 + r() * 0.3, (r() - 0.5) * 1.2); }
   /** Coolant steam: thin, white and quick to rise. */
   steam(x: number, y: number, z: number, vx: number, vz: number, amount: number, t: number) { const r = this.r; this.emit(x + (r() - 0.5) * 0.25, y, z + (r() - 0.5) * 0.25, vx * 0.5 + (r() - 0.5) * 1.2, 0.8 + r() * 1.0 + amount * 0.6, vz * 0.5 + (r() - 0.5) * 1.2, 0.75 + r() * 0.8 + amount * 0.4, 0.16 + amount * 0.16 + r() * 0.08, 3, t, 0.18 + amount * 0.14 + r() * 0.06, 1.5 + amount * 0.8 + r() * 0.4, (r() - 0.5) * 1.8); }
   /** Oil and engine smoke: dark, slow and hanging over the car; `fire` mixes in a few orange flame licks. */
