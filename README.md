@@ -1,83 +1,94 @@
-# Aftergrid
+<p align="center">
+  <img src="docs/images/logo.svg" width="88" alt="">
+</p>
 
-A street and circuit racer across three invented venues: the Port Maren harbour streets, Estadio Sol stadium park and Pinar Airfield. Three laps, eight cars, golden hour to night. Three.js, TypeScript, Vite. No downloaded models, fonts, textures or sounds.
+<h1 align="center">Aftergrid</h1>
 
-All five stops are in and playable: driving feel, track, environment, rivals, and sound and polish. See [docs/PLAN.md](docs/PLAN.md).
+<p align="center">
+  A formula-style racing game that runs in the browser.<br>
+  Three circuits, eight cars, a full season, and not one downloaded asset.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Allen739/f1/actions/workflows/checks.yml"><img src="https://github.com/Allen739/f1/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-black" alt="MIT licence"></a>
+  <a href="https://threejs.org"><img src="https://img.shields.io/badge/three.js-r188-black" alt="Three.js r188"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/race.webp" alt="Chasing a rival through the old town of Port Maren by day, with the race display on screen">
+</p>
+
+Aftergrid is a complete racing game and an experiment in how far Three.js can go on an ordinary laptop. The cars, streets, crowds, sky, typeface, engine note and tyre smoke all come from code in this repository.
+
+|                                                                                                                                                        |                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Estadio Sol at night, seen from a trackside camera](docs/images/night.webp) <br> **Estadio Sol.** Fast sweeps around a floodlit stadium.             | ![Racing at Port Maren at night in the rain](docs/images/rain.webp) <br> **Rain.** Less grip, spray from the car ahead, lamps on the wet road.     |
+| ![The view from the cockpit at Pinar Airfield](docs/images/cockpit.webp) <br> **The cockpit.** One of three cameras, with a chase and a TV view.       | ![The garage, with the camera on the front wing](docs/images/garage.webp) <br> **The garage.** Spend prize money on five parts of the car.         |
+| ![The main menu, with the driver beside the car](docs/images/home.webp) <br> **The paddock.** Every menu works with keys, a gamepad, a mouse or touch. | ![A map of Port Maren coloured by speed](docs/images/circuit.webp) <br> **The circuits.** Maps and speed charts come from laps the real car drove. |
 
 ## Play
 
+You need [Node.js](https://nodejs.org) 22.18 or newer and a recent version of Chrome.
+
 ```bash
+git clone https://github.com/Allen739/f1.git aftergrid
+cd aftergrid
 npm install
 npm run dev
 ```
 
-Open http://localhost:5180 and select **Grand Prix** for three laps against seven rivals. You start sixth. **Free practice** (Enter) keeps the sparring car as a non-contact ghost. Choose a circuit from the title panel with **Circuit** or **V**; each venue has its own scenery, track map and lap record. Lap records, championship points and credits are saved locally.
+Open <http://localhost:5180> and pick **Season** or **Single race**.
 
-- **Rivals** cycles through Club, Pro (default) and Elite before the race. The field uses the same car physics at every level. Difficulty changes target speeds. Grand Prix rivals do not receive speed boosts based on player position. A spun rival can recover after getting stuck, subject to the same clear-lane check and time penalty as the player.
-- **Lighting** cycles through the changing evening sky, sunset, night and day. You can also change it while paused.
-- **ERS** (MGU-K boost): hold **X** on keyboard, **L3** on a gamepad or **ERS** on touch to add up to 120 kW while accelerating. The HUD battery gauge drains in yellow while deploying, turns red when low, and refills under braking or off throttle. An empty battery delivers no boost; damage, including an engine failure, cuts deployment. Rivals use the same battery and deployment rules and will not boost into a car directly ahead.
-- **Crashes** can twist the wings, reduce downforce and increase drag. Recover with R to repair the car at a cost of three seconds. The HUD shows damage for each wing. Front damage affects turn-in and rear damage reduces stability. If you cross the line with penalties, rivals retain their chance to beat your corrected time. Restarting clears damage.
-- **Showcase** cycles between front, profile and rear camera angles using the numbered button beside Lighting. In the race, orange markers on the left and right warn of cars alongside or in a blind spot.
+|                   | Keyboard           | Gamepad           |
+| ----------------- | ------------------ | ----------------- |
+| Steer             | Arrow keys or A, D | Left stick        |
+| Accelerate        | Up or W            | Right trigger     |
+| Brake             | Down, S or Space   | Left trigger      |
+| Battery boost     | X                  | Left stick, press |
+| Change camera     | C                  | Y                 |
+| Repair, 3 seconds | R                  | B                 |
+| Pause             | Esc or P           | Start             |
 
-### Keys
+Phones and tablets get on-screen controls. The [player manual](docs/game/manual.md) covers everything else.
 
-| Key | | Key | |
-|---|---|---|---|
-| Arrows or WASD | Steer, throttle, brake | C | Camera: chase, cockpit, TV |
-| Space | Brake | B | Look behind |
-| X | Hold for ERS boost | R | Recover and repair, +3 s penalty |
-| Q, E | Gears, with auto gears off | H | Driving helps on or off |
-| T | Sparring car on or off | G | Quality |
-| F | Frame-rate meter | Esc or P | Pause |
-| Backspace | Hold to restart | V | Change circuit on the title |
-| Enter | Start, or press the focused control | | |
+## What is in it
 
-In menus, arrow keys or Tab move through controls, Enter or Space presses, and Escape goes back. Title and pause panels list the controls too.
+- **A season.** Six rounds over three circuits, with qualifying, points, prize money and rivals who get quicker each year.
+- **Cars that behave.** Physics runs 120 times a second. You feel braking points, grip fading, slipstream, kerbs and a wet road.
+- **Fair rivals.** Seven drivers use the same physics, battery and damage rules as you. They overtake, make mistakes and are never sped up to catch you.
+- **Damage that matters.** Lose a front wing and the car stops turning in. Stop to repair it and you lose three seconds.
+- **Three places to race.** A harbour city that climbs into its old town, a stadium park and a coastal airfield, by day, at sunset, at night, or through all three in one race.
+- **Driving help.** Steering, traction, braking and gears can each be helped or left to you.
 
-**Gamepad:** triggers are pedals, left stick steers, bumpers change gear, L3 holds ERS boost, A presses, B goes back. Camera, recover, driving help, restart, ERS boost and look-behind buttons can be rebound under **Assists, feel & gamepad**.
+## How it is made
 
-**Touch:** the first touch turns on the on-screen controls (or add `?touch` to the address). Steering pads, brake and gas pedals, the ERS boost button, and CAM / TOW / pause buttons appear while driving; the pads are hidden in menus.
+Three.js r188 with its WebGPU renderer and node materials, WebGL 2 where WebGPU is missing, TypeScript and Vite. There is no game engine, no physics library and no interface framework.
 
-Add `?gl` to force WebGL 2, `?venue=estadio-sol` or `?venue=pinar-airfield` to open a circuit directly, `?fixed` to stop the picture getting softer when frames run late, or `?touch` to force touch controls.
+| Folder        | What lives there                                                          |
+| ------------- | ------------------------------------------------------------------------- |
+| `src/physics` | The car: tyres, wings, engine, gearbox, battery, damage                   |
+| `src/track`   | Circuits, the racing line, kerbs and walls                                |
+| `src/race`    | Sessions, laps, contact, seasons, saved careers                           |
+| `src/rivals`  | The seven other drivers                                                   |
+| `src/render`  | Everything you see: city, cars, people, sky, sea, rain, the final picture |
+| `src/audio`   | Engine, tyres, crowd and echo, all synthesised                            |
+| `src/ui`      | Menus, race display, input, typeface                                      |
+| `tools`       | Scripts that generate assets, measure speed and show menus on their own   |
+| `tests`       | Physics, rules, season and corridor tests, plus tests in a real browser   |
 
-### Options and saved data
+Start with the [architecture guide](docs/engineering/architecture.md), then read [how the picture is drawn](docs/engineering/visuals.md) and [what it costs](docs/engineering/performance.md). All the documentation is listed in [docs](docs/README.md).
 
-The title and pause panels cover quality, sound, driving helps (steering, traction, ABS and auto gears separately), steering response, stick dead zone, field of view and gamepad bindings. Settings, including the selected circuit, are remembered in local storage under `aftergrid`; older shapes and the earlier working-title keys migrate and corrupt data falls back to defaults. Each circuit's all-time best lap and ghost trace live under `aftergrid.best.<venue>`; older single-record keys migrate to Port Maren. Championship points, wins and credits live under `aftergrid.career`.
+## Where it stands
 
-### Sound
+- It is developed and tested in Chrome on Linux. Other browsers are untested.
+- The aim is 60 frames a second at 1080p on a Ryzen 3 3200U with Vega 3 graphics. High quality is not there yet: frames take 20 to 22 ms where 16.7 is needed, so the game lowers its own resolution to keep up. The [performance guide](docs/engineering/performance.md) has the numbers.
+- There is no multiplayer, and saved progress stays in your browser.
 
-Engine, ERS electric whine, tyres, kerbs, impacts, slipstream wind, tunnel echo, crowd and menu cues are all synthesised in the browser with WebAudio. There are no audio files. The sound starts on your first key or click, pauses with the game, and has a Sound switch in the menu.
+## Contributing
 
-## Where things are
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, what to check and how the code is organised. Please also read the [code of conduct](CODE_OF_CONDUCT.md).
 
-| Folder | What it does | Uses Three.js |
-|---|---|---|
-| `src/physics` | Tyres, car, driving helps, key ramps. 120 steps a second | no |
-| `src/track` | The circuit, its surface and the racing line | no |
-| `src/rivals` | Robot drivers and teams | no |
-| `src/race` | Lights, laps, sectors, slipstream, contact, grid races, saved best | no |
-| `src/render` | City, cars, finishing pass, effects, cameras, time of day | yes |
-| `src/audio` | WebAudio synthesis | no |
-| `src/ui` | Keys, gamepad, touch, display, menus, settings | no |
+## Licence
 
-## Test
-
-`npm test` runs the headless physics and race-rule checks. The browser tests need `npm run dev` running and Chrome installed:
-
-| Command | What it checks |
-|---|---|
-| `npm run flow` | A whole session with real key presses, fake gamepad, pause, recover, cameras and audio cues |
-| `npm run menu` | Dialogs, keyboard focus and Tab, sliders, saved panel sections, results table |
-| `npm run touch` | Touch layouts and driving controls at phone landscape, phone portrait and tablet sizes |
-| `npm run venues` | Live circuit switching, per-venue menus, maps, records and reload persistence |
-| `node tests/laps.ts` | Ideal and driven lap times |
-| `node tests/tvcam.ts` | TV cameras never lose the car (no browser needed) |
-| `node tests/person.ts` | A delayed keyboard driver finishes three laps cleanly |
-| `node tests/pad.ts` | Gamepad steering, dead zone and feel limits |
-| `node tests/browser/live.mjs gl 14 "fixed=1&skip=4"` | Real frame rate. Use `gpu` for WebGPU |
-| `node tests/browser/passes.mjs gl 45` | Time per drawing pass, 45 seconds into a lap |
-| `node tests/browser/shots.mjs out gl "" town@33 tv@52:tv` | Screenshots at chosen seconds |
-
-## Assets and licences
-
-Everything is made in code: cars, venue scenery, lettering, sky, sea, effects and sound. No fonts, textures, models or audio files are downloaded or bundled. The interface uses the browser's installed condensed sans fonts, with the system monospace for the frame meter. Build tools: Three.js and Vite (MIT), TypeScript and Playwright (Apache 2.0).
+[MIT](LICENSE). Every team, driver and sponsor is invented. Aftergrid is not connected to Formula 1 or to any real team or brand.

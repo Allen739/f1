@@ -1,0 +1,41 @@
+name: Something is broken
+description: The game crashed, looks wrong or behaves in a way it should not.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected instead. A screenshot or a short clip helps a lot.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Port Maren
+        - Estadio Sol
+        - Pinar Airfield
+        - All circuits
+        - In the menus
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Browser and computer
+      placeholder: Chrome 148 on Windows 11, GeForce RTX 3060
+    validations:
+      required: true
+  - type: textarea
+    id: meter
+    attributes:
+      label: Frame meter
+      description: Press F while driving and copy the lines it shows. They say whether the game is using WebGPU or WebGL 2.
+  - type: textarea
+    id: console
+    attributes:
+      label: Errors in the browser console
+      description: Open the developer tools with F12 and paste anything red from the Console tab.
+      render: text

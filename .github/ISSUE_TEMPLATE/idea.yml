@@ -1,0 +1,23 @@
+name: An idea
+description: A new feature, circuit, car part or improvement.
+labels: [idea]
+body:
+  - type: textarea
+    id: player
+    attributes:
+      label: What would the player notice?
+      description: Describe it from the driver's seat rather than from the code.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does the game need it?
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, I would like to work on this

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.webp binary
+*.woff binary
+src/ui/telemetry.json linguist-generated
+package-lock.json linguist-generated
