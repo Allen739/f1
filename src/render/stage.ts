@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { Circuit } from '../track/circuit.ts';
 import { buildCar } from './carModel.ts';
 import { buildCity } from './city.ts';
-import { spectator } from './grandstand.ts';
+import { Crowd } from './crowd.ts';
 import { makeInk, type Ink } from './ink.ts';
 import { makeLetters } from './lettering.ts';
 import { MOODS } from './palette.ts';
@@ -25,7 +25,7 @@ export class Stage {
   readonly renderer: THREE.WebGPURenderer; target!: THREE.RenderTarget; ink!: Ink;
   private sunCam = new THREE.OrthographicCamera(-REGION / 2, REGION / 2, REGION / 2, -REGION / 2, 0, 420); private carCam = new THREE.OrthographicCamera(-CAR_REGION / 2, CAR_REGION / 2, CAR_REGION / 2, -CAR_REGION / 2, 0, 120);
   private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
-  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private padGeo!: THREE.InstancedBufferGeometry; private crowd: { mesh: THREE.Mesh; close: THREE.InstancedBufferGeometry; distant: THREE.InstancedBufferGeometry; count: number }[] = [];
+  private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private padGeo!: THREE.InstancedBufferGeometry; private crowd: Crowd | null = null;
   private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; materials: Record<string, THREE.NodeMaterial> = {}; sunlight!: ReturnType<typeof makeSurfaces>['sunlight']; light!: ReturnType<typeof makeSurfaces>['light'];
   private letters?: THREE.Texture; private lightMap?: ReturnType<typeof bakeLamps>; private started = false;
@@ -57,7 +57,7 @@ export class Stage {
         }
       };
       collect(this.scene); collect(this.casters); collect(this.carCasters);
-      for (const group of this.crowd) { geometries.add(group.close); geometries.add(group.distant); }
+      this.crowd?.dispose();
       geometries.add(this.carGeo);
       for (const mat of Object.values(this.materials)) materials.add(mat);
       this.ink?.dispose(); this.target?.dispose(); this.sunMap?.dispose(); this.carMap?.dispose();
@@ -65,7 +65,7 @@ export class Stage {
       for (const g of geometries) g?.dispose();
       for (const m of materials) m.dispose();
     }
-    this.seen = []; this.lit = []; this.crowd = []; this.materials = {}; this.centre.set(1e9, 0, 0); this.everything = false;
+    this.seen = []; this.lit = []; this.crowd = null; this.materials = {}; this.centre.set(1e9, 0, 0); this.everything = false;
   }
   async load(circuit: Circuit, quality: Quality, progress: (label: string, share: number) => void) {
     const breathe = () => new Promise((r) => setTimeout(r)); this.teardown(); this.quality = quality;
@@ -93,30 +93,12 @@ export class Stage {
   }
   private still(o: THREE.Object3D) { o.matrixAutoUpdate = false; o.updateMatrix(); o.matrixWorld.copy(o.matrix); }
 
-  private addCrowd(fans: ReturnType<typeof buildCity>['fans']) {
-    const g = spectator(), distant = spectator(true), groups = new Map<number, typeof fans>(); for (const f of fans) { const k = Math.floor(f.x / 45); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(f); }
-    for (const list of groups.values()) {
-      const n = list.length, spot = new Float32Array(n * 4), who = new Float32Array(n * 4), c = new THREE.Vector3(); list.forEach((f, i) => { spot.set([f.x, f.y, f.z, f.turn], i * 4); who.set([f.shirt, f.skin, f.tall, ((i * 0.618) % 1) * 0.99 + (f.wave ? 1 : 0)], i * 4); c.add(new THREE.Vector3(f.x, f.y, f.z)); }); c.divideScalar(n);
-      let radius = 0;
-      for (const f of list) radius = Math.max(radius, Math.hypot(f.x-c.x,f.y-c.y,f.z-c.z));
-      const position = new THREE.InstancedBufferAttribute(spot,4), outfit = new THREE.InstancedBufferAttribute(who,4);
-      const geometry = (source: THREE.BufferGeometry) => {
-        const q = new THREE.InstancedBufferGeometry();
-        for (const k of ['position','nrm','tag','uv']) q.setAttribute(k,source.getAttribute(k));
-        q.setIndex(source.index); q.setAttribute('spot',position); q.setAttribute('who',outfit);
-        q.boundingSphere = new THREE.Sphere(c,radius+2.7);
-        q.instanceCount = Math.ceil(n*this.quality.crowd);
-        return q;
-      };
-      const close=geometry(g), far=geometry(distant), mesh=new THREE.Mesh(close,this.materials.crowd);
-      this.still(mesh); this.crowd.push({mesh,close,distant:far,count:n}); this.scene.add(mesh);
-    }
-  }
+  private addCrowd(fans: ReturnType<typeof buildCity>['fans']) { this.crowd = new Crowd(fans, this.materials.crowd); for (const m of this.crowd.meshes) { this.still(m); this.scene.add(m); } }
   private addCars() {
     const g = buildCar(0), q = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'nrm', 'tag', 'uv']) q.setAttribute(k, g.getAttribute(k)); q.setIndex(g.index);
     this.carData.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 8; i++) q.setAttribute(`row${i}`, new THREE.InterleavedBufferAttribute(this.carData, 4, i * 4)); q.instanceCount = 0; this.carGeo = q;
     const pad = new THREE.InstancedBufferGeometry(); pad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); pad.setIndex([0, 2, 1, 0, 3, 2]); for (let i = 0; i < 6; i++) pad.setAttribute(`row${i}`, q.getAttribute(`row${i}`)); pad.instanceCount = 0; this.padGeo = pad; const under = new THREE.Mesh(pad, this.materials.under); under.frustumCulled = false; under.renderOrder = 3; this.still(under); this.scene.add(under);
-    const m = new THREE.Mesh(q, this.materials.car); m.frustumCulled = false; m.renderOrder = -1; this.still(m); this.scene.add(m); const s = new THREE.Mesh(q, this.materials.carShadow); s.frustumCulled = false; this.still(s); this.carCasters.add(s);
+    const m = new THREE.Mesh(q, this.materials.car); m.frustumCulled = false; m.renderOrder = -1; this.still(m); this.scene.add(m); const shape = new THREE.Mesh(q, this.materials.carShape); shape.frustumCulled = false; shape.renderOrder = -2; this.still(shape); this.scene.add(shape); const s = new THREE.Mesh(q, this.materials.carShadow); s.frustumCulled = false; this.still(s); this.carCasters.add(s);
   }
   private addBackdrop() {
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const sky = new THREE.Mesh(tri, this.materials.sky); sky.frustumCulled = false; sky.renderOrder = 20; this.still(sky); this.scene.add(sky);
@@ -126,7 +108,6 @@ export class Stage {
 
   setQuality(q: Quality) {
     this.quality = q;
-    for (const group of this.crowd) group.close.instanceCount = group.distant.instanceCount = Math.ceil(group.count * q.crowd);
     this.resize(this.width, this.height, this.scale);
   }
   resize(w: number, h: number, scale = this.scale) {
@@ -160,11 +141,7 @@ export class Stage {
     const want = focus.clone().addScaledVector(ahead, 56);
     if (want.distanceTo(this.centre) > 20) { this.centre.copy(want); this.aim(this.sunCam, REGION, this.quality.shadow, want, 210, look.shadowM.value); this.choose(this.lit, this.sunCam); r.setRenderTarget(this.sunMap); r.clear(); r.render(this.casters, this.sunCam); this.stats.shadowDraws++; }
     this.aim(this.carCam, CAR_REGION, 1024, focus.clone().addScaledVector(ahead, 10), 60, this.carM); this.fitCars(); r.setRenderTarget(this.carMap); r.clear(); r.render(this.carCasters, this.carCam);
-    for (const group of this.crowd) {
-      const near = group.close.boundingSphere!.distanceToPoint(this.camera.position) < 60 * this.quality.scale;
-      group.mesh.geometry = near ? group.close : group.distant;
-    }
-    this.choose(this.seen, this.camera); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
+    this.choose(this.seen, this.camera); if (this.everything) this.crowd?.sample(); else this.crowd?.aim(this.frustum, this.camera.position, this.quality.crowd, this.quality.scale); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
   }
   /** The car map sees the same light, so its coordinates are the scenery map's scaled and moved. */
   private fitCars() { const a = look.shadowM.value.elements, b = this.carM.elements, k = REGION / CAR_REGION, z = this.sunCam.far / this.carCam.far; look.carFit.value.set(k, b[12] - a[12] * k, b[13] - a[13] * k, 0); look.carFitZ.value.set(z, b[14] - a[14] * z); }

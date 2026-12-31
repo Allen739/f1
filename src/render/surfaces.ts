@@ -35,7 +35,7 @@ export function makeSurfaces(maps: Maps) {
     const base = FLAT(look.pal.element(role)), accent = FLAT(look.pal.element(role2)), fSeed = kind === 'road' ? varying(tag.z) : FLAT(tag.z), fTag = varying(tag.y);
     const facing = dot(n3, look.sun), spos = pos.add(n3.mul(select(facing.greaterThan(0), float(0.12), float(-0.12))));
     const sh = varying(look.shadowM.mul(vec4(spos, 1)).xyz), W = varying(pos), vN = varying(n3), vUv = varying(uv), vAo = varying(ao);
-    const fGlow = FLAT(select(is(FLAG.GLOW), float(1), float(0))), fFinish = kind === 'plain' ? FLAT(finish.element(role)) : null;
+    const fGlow = FLAT(select(is(FLAG.GLOW), float(1), float(0))), fFinish = kind === 'plain' ? FLAT(finish.element(role)) : null, fGlass = kind === 'plain' ? FLAT(select(role.equal(int(ROLE.GLASS)), float(1), float(0))) : null;
     const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(pos, 1)).toVar();
     m.vertexNode = clip; ownVertex(m); if (cut) { m.alphaToCoverage = true; keepDistance(m, false, true); }
     m.fragmentNode = Fn(() => {
@@ -70,7 +70,8 @@ export function makeSurfaces(maps: Maps) {
           const scrub = smoothstep(0.42, 0.75, grit(W.xz.mul(vec2(0.31, 0.27)), lod(dist, 0.3)).w); L.assign(mix(L, vec3(0.05, 0.05, 0.055), scrub.mul(0.42))); L.assign(mix(L, vec3(0.2, 0.19, 0.18), smoothstep(0.62, 0.8, g.w).mul(0.35))); gloss.assign(0.12);
         });
         If(kindIs(BARK), () => { L.mulAssign(abs(fract(W.y.mul(2.6).add(g.w.mul(0.6))).sub(0.5)).mul(0.7).add(0.7)); });
-        If(kindIs(SMOOTH), () => { gloss.assign(0.5); });
+        If(kindIs(SMOOTH), () => { gloss.assign(0.5); // rooms behind glass light up in the evening
+          If(fGlass.mul(look.lamp).greaterThan(0.02), () => { const room = hash2(floor(flat.div(vec2(3.1, 3.4)).add(0.13))); glow.assign(look.win.mul(step(0.38, room)).mul(room.mul(0.5).add(0.16)).mul(smoothstep(0.05, 0.6, look.lamp))); }); });
       }
 
       if (kind === 'facade') {
@@ -186,6 +187,10 @@ export function makeSurfaces(maps: Maps) {
   }
   const depth = (position: N) => { const m = new THREE.NodeMaterial(); m.side = THREE.DoubleSide; m.colorWrite = false; m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(position, 1)); m.fragmentNode = vec4(1); return m; };
   const shadow = ownVertex(depth(attribute('position', 'vec3'))), carShadow = depth(carPosition());
+  // The cars' shape alone goes down first, a hair behind the real thing, so their costly paint is worked out once for each pixel instead of once for every layer of bodywork.
+  const carShape = depth(Fn(() => { const { W, part } = carVertex(), printed = part.equal(int(PART.NUMBER)).or(part.greaterThanEqual(int(PART.NUM_NOSE)).and(part.lessThanEqual(int(PART.NUM_WING)))); return select(printed, vec3(0, 0, 0), W); })());
+  carShape.polygonOffset = true; carShape.polygonOffsetFactor = 1; carShape.polygonOffsetUnits = 2;
+  { const ghost = FLAT(floor(row(5).z.mul(0.5)).div(8)); carShape.fragmentNode = Fn(() => { T.Discard(ghost.greaterThan(0.02).and(hash2(floor(T.screenCoordinate.xy.div(look.px.mul(2.4)))).lessThan(ghost.mul(0.98)))); return vec4(1); })(); }
   const leafShadow = ownVertex(depth(attribute('position', 'vec3'))), q = varying(uv); leafShadow.fragmentNode = Fn(() => { T.Discard(texture(maps.leaves, q).level(1).w.lessThan(0.4)); return vec4(1); })();
 
   // ---- crowd: one small figure, thousands of instances, all movement in the vertex shader
@@ -193,25 +198,29 @@ export function makeSurfaces(maps: Maps) {
   {
     const spot = attribute('spot', 'vec4'), who = attribute('who', 'vec4'); // xyz + turn; shirt, skin, height, seed (+1 = waving)
     const seed = fract(who.w), waving = step(1, who.w), part = byte(tag.w), beat = look.time.mul(seed.mul(3).add(7)).add(seed.mul(50)), hop = max(0, sin(beat)).mul(look.hype).mul(0.22);
-    const P0 = attribute('position', 'vec3'), arm = part.equal(int(1)).or(part.equal(int(2)));
+    const P0 = attribute('position', 'vec3'), arm = part.equal(int(1)).or(part.equal(int(2))).or(part.equal(int(5)));
     const sign = select(part.equal(int(1)), float(-1), float(1));
     const cheer = waving.mul(select(part.equal(int(1)), step(0.34, seed), float(1)));
     const angle = sign.mul(cheer.mul(sin(beat).mul(0.29).add(2.53)).add(0.05));
     const rotate = (q: N) => vec3(q.x.mul(cos(angle)).sub(q.y.mul(sin(angle))), q.x.mul(sin(angle)).add(q.y.mul(cos(angle))), q.z);
-    const shoulder = vec3(sign.mul(0.19), 1.24, 0);
-    const cap = select(part.equal(int(3)), step(0.48, seed), float(1));
+    const shoulder = vec3(sign.mul(0.205), 1.35, 0);
+    const cap = select(part.equal(int(3)), step(0.56, seed), select(part.equal(int(4)), step(seed, 0.46), select(part.equal(int(5)), step(0.8, seed).mul(waving), float(1))));
     const p = select(arm, rotate(P0.sub(shoulder)).add(shoulder), P0).mul(vec3(1, who.z, 1)).mul(cap);
     const s = sin(spot.w), c = cos(spot.w), turn = (v: N) => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
     const w = turn(p).add(spot.xyz).add(vec3(0, hop.mul(waving), 0)), n = turn(select(arm, rotate(nrm.xyz), nrm.xyz));
     const slot = byte(tag.x), rN = select(slot.equal(int(ROLE.SKIN)), who.y.add(0.5).toInt(), select(slot.equal(int(ROLE.HULL)), who.x.add(0.5).toInt(), slot));
-    const base = FLAT(look.pal.element(rN)), clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(w, 1)).toVar(), W = varying(w), vN = varying(n), sh = varying(look.shadowM.mul(vec4(w, 1)).xyz);
+    // trousers in denim, black, sand or grey; hair from black to fair; the flags in the race's colours
+    const dress = fract(seed.mul(37.7)), hair = fract(seed.mul(91.3)), legs = select(dress.lessThan(0.42), vec3(0.045, 0.075, 0.15), select(dress.lessThan(0.7), vec3(0.02, 0.02, 0.024), select(dress.lessThan(0.86), vec3(0.32, 0.26, 0.18), vec3(0.14, 0.14, 0.15))));
+    const locks = select(hair.lessThan(0.45), vec3(0.012, 0.01, 0.01), select(hair.lessThan(0.75), vec3(0.06, 0.032, 0.018), select(hair.lessThan(0.9), vec3(0.3, 0.2, 0.09), vec3(0.32, 0.31, 0.3)))), topHalf = P0.y.greaterThan(1.4);
+    const cloth = select(slot.equal(int(ROLE.CARBON)), legs, select(slot.equal(int(ROLE.TYRE)).and(topHalf), locks, select(part.equal(int(5)).and(slot.equal(int(ROLE.HULL))), look.pal.element(select(dress.lessThan(0.5), int(ROLE.ACC1), int(ROLE.ACC2))), look.pal.element(rN))));
+    const base = FLAT(cloth), clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(w, 1)).toVar(), W = varying(w), vN = varying(n), sh = varying(look.shadowM.mul(vec4(w, 1)).xyz);
     crowd.vertexNode = clip; const lift = varying(P0.y);
     crowd.fragmentNode = Fn(() => {
       const N = normalize(vN).mul(faceDirection), view = cameraPosition.sub(W), dist = length(view).toVar(), lc = lightAt(W, N, sunlight(sh, false), smoothstep(-0.2, 1.1, lift).mul(0.6).add(0.4));
       return air(base.mul(lc), W, dist);
     })();
   }
-  const materials: Record<string, THREE.NodeMaterial> = { car, under, crowd, shadow, carShadow, leafShadow, sky: makeSky(light), sea: makeSea(light) };
+  const materials: Record<string, THREE.NodeMaterial> = { car, carShape, under, crowd, shadow, carShadow, leafShadow, sky: makeSky(light), sea: makeSea(light) };
   for (const k of ['plain', 'facade', 'sign', 'road', 'apron', 'flag', 'leaf', 'fence'] as const) materials[k] = scenery(k);
   return { materials, sunlight, light };
 }

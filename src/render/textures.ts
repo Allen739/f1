@@ -89,7 +89,7 @@ export function makeLeaves() {
 
 /** Diamond wire mesh. Red is the wire's light side, alpha the wire. */
 export function makeMesh() {
-  const S = 128, [, g] = canvas(S, S), n = 4, q = S / n; g.lineWidth = 3.4; g.strokeStyle = 'rgba(210,210,210,1)';
+  const S = 128, [, g] = canvas(S, S), n = 4, q = S / n; g.lineWidth = 2.2; g.strokeStyle = 'rgba(210,210,210,1)';
   for (let k = -n; k <= n * 2; k++) { g.beginPath(); g.moveTo(k * q, 0); g.lineTo(k * q + S, S); g.stroke(); g.beginPath(); g.moveTo(k * q, 0); g.lineTo(k * q - S, S); g.stroke(); }
   const src = g.getImageData(0, 0, S, S).data, data = new Uint8Array(src.length); data.set(src); return finish(new THREE.DataTexture(data, S, S, THREE.RGBAFormat), true, 2);
 }

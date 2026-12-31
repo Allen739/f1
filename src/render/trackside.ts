@@ -72,7 +72,7 @@ export function layTrack(circuit: Circuit, g: Builder, lamps: Lamp[], dress: Dre
     const off = side * (WALL + 1.25), H = 13, foot = P(i, off, -0.3), head = P(i, off, H), arm = P(i, off - side * 1.5, H + 0.35), ry = Math.atan2(circuit.ty[i], circuit.tx[i]);
     g.tube([foot, P(i, off, H * 0.5), head], 0.15, R.METAL, 7); g.box(foot[0], foot[1], foot[2], 0.75, 0.9, 0.75, R.CONCRETE); g.tube([P(i, off, H - 1.4), arm], 0.06, R.METAL, 5); g.tube([head, arm], 0.07, R.METAL, 5);
     g.at(arm[0], arm[1], arm[2], ry); for (let k = -1; k <= 1; k++) { g.box(k * 1.15, -0.06, 0, 0.98, 0.2, 0.7, R.CARBON); g.quad([k * 1.15 - 0.42, -0.07, 0.28], [k * 1.15 + 0.42, -0.07, 0.28], [k * 1.15 + 0.42, -0.07, -0.28], [k * 1.15 - 0.42, -0.07, -0.28], R.LAMP, glow); } g.box(0, 0.12, 0, 3.5, 0.08, 0.1, R.METAL); g.pop();
-    const p = P(i, off - side * 3.5, H); lamps.push({ x: p[0], y: p[1], z: p[2], colour: FLOOD, power: 1.05, reach: 13.5, height: H });
+    const p = P(i, off - side * 3.5, H); lamps.push({ x: p[0], y: p[1], z: p[2], colour: FLOOD, power: 2.5, reach: 20, height: H });
   }
   return { P, outside };
 }

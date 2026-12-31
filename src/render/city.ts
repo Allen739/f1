@@ -2,10 +2,12 @@ import * as THREE from 'three/webgpu';
 import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { START_X } from '../track/circuit.ts';
+import { cypressTree, hedge, hills, palmTree, planting, stonePine, tree, tuft } from './flora.ts';
 import { frontage } from './grandstand.ts';
 import { Builder, type V3 } from './builder.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
+import { airship, weekend } from './paddock.ts';
 import { buildAirfield, buildStadium } from './scenery.ts';
 import { layTrack, signUV, type Lamp } from './trackside.ts';
 
@@ -59,7 +61,7 @@ function groundH(x: number, y: number) {
   const P = (i: number, off: number, up = 0): V3 => { const p = S[((i % NS) + NS) % NS]; return [p.x - p.ty * off, p.h + up, -(p.y + p.tx * off)]; }; // off > 0 = left of travel
 
   /** Lowest the ground may be here to clear the tunnel below it. */
-  const tunnelRoof = (x: number, y: number) => { let d = 1e9, at = S[0]; for (const p of S) { const q = Math.hypot(p.x - x, p.y - y); if (q < d) { d = q; at = p; } } return at.tunnel && d < 17 ? at.h + 6.4 : -1e9; };
+  const tunnelRoof = (x: number, y: number) => { if (x > -200 || x < -720 || y > 90 || y < -90) return -1e9; let d = 1e9, at = S[0]; for (const p of S) { const q = (p.x - x) ** 2 + (p.y - y) ** 2; if (q < d) { d = q; at = p; } } d = Math.sqrt(d); return at.tunnel && d < 17 ? at.h + 6.4 : -1e9; };
   // ---- ground
   const step = 10;
   const H = new Map<string, number>(), hh = (i: number, j: number) => { const k = i + ',' + j; let v = H.get(k); if (v === undefined) { v = groundH(i * step, j * step - 6); H.set(k, v); } return v; };
@@ -136,23 +138,10 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     g.box(x, y, z, 0.09, h, 0.09, R.LIGHTMETAL); const n = 7; // hangs flat here; the wind is added on the graphics card
     for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; g.quad([x + t0 * w, y + h - tall, z], [x + t1 * w, y + h - tall, z], [x + t1 * w, y + h, z], [x + t0 * w, y + h, z], role, { layer: 'flag', seed: ph / 6.3, uv: [[t0, 0], [t1, 0], [t1, 1], [t0, 1]] }); }
   }
-  function person(x: number, y: number, z: number, near: boolean) {
-    const shirt = [R.WALL1, R.WALL2, R.WALL3, R.HULL, R.ACC1, R.ACC2, R.ACC3, R.CARBON, R.HULL][Math.floor(r() * 9)], skin = [R.SKIN, R.TRUNK, R.SKIN, R.STONE][Math.floor(r() * 4)];
-    fans.push({ x, y, z, shirt, skin, tall: 0.94 + r() * 0.16, turn: r() * 0.7 - 0.35, wave: r() < (near ? 0.2 : 0.12) });
+  function person(x: number, y: number, z: number, dx: number, dz: number, near = false, spread = 0.7, dress?: number) {
+    const shirt = dress ?? [R.WALL1, R.WALL2, R.WALL3, R.HULL, R.ACC1, R.ACC2, R.ACC3, R.CARBON, R.HULL][Math.floor(r() * 9)], skin = [R.SKIN, R.TRUNK, R.SKIN, R.STONE][Math.floor(r() * 4)];
+    fans.push({ x, y, z, shirt, skin, tall: 0.94 + r() * 0.16, turn: Math.atan2(dx, dz) + (r() - 0.5) * spread, wave: r() < (near ? 0.2 : 0.12) });
   }
-  function stand(x0: number, x1: number, rows: number, roof: number) { // north of the straight, facing the road
-    const y = 3, z0 = -12.5, L = x0 - x1, cx = (x0 + x1) / 2;
-    g.box(cx, y - 0.4, z0, L, 1.9, 0.4, R.HULL);
-    for (let k = 0; k < rows; k++) { const z = z0 - 0.6 - k * 0.95, yy = y + 0.9 + k * 0.52; g.box(cx, y - 0.4, z - 0.4, L, yy - y + 0.4, 0.95, k % 2 ? R.CONCRETE : R.LIGHTMETAL);
-      for (let x = x1 + 0.6; x < x0 - 0.4; x += 0.74) if (r() < 0.86) person(x + r() * 0.2, yy - 0.15, z - 0.3, false); }
-    const zb = z0 - rows * 0.95 - 1, top = y + rows * 0.52 + roof; g.box(cx, y - 0.4, zb, L, top - y, 0.5, R.WALL2);
-    g.quad([x1 - 1, top + 0.5, zb - 0.6], [x0 + 1, top + 0.5, zb - 0.6], [x0 + 1, top + 1.5, z0 + 1.4], [x1 - 1, top + 1.5, z0 + 1.4], R.ACC1); g.quad([x1 - 1, top + 0.15, zb - 0.6], [x0 + 1, top + 0.15, zb - 0.6], [x0 + 1, top + 1.2, z0 + 1.4], [x1 - 1, top + 1.2, z0 + 1.4], R.HULL); g.quad([x1 - 1, top + 1.05, z0 + 1.4], [x0 + 1, top + 1.05, z0 + 1.4], [x0 + 1, top + 1.6, z0 + 1.4], [x1 - 1, top + 1.6, z0 + 1.4], R.ACC2);
-    for (const x of [x1 - 1, x0 + 1]) g.quad([x, top + 0.15, zb - 0.6], [x, top + 1.05, z0 + 1.4], [x, top + 1.6, z0 + 1.4], [x, top + 0.5, zb - 0.6], R.ACC2);
-    for (let x = x1; x <= x0 + 0.1; x += L / Math.round(L / 11)) { g.box(x, y, zb + 1.2, 0.3, top - y + 0.6, 0.3, R.METAL); flag(x, top + 1.4, z0 + 0.8, 3.4, [R.ACC1, R.ACC2, R.HULL, R.ACC3][Math.abs(Math.round(x)) % 4], x); }
-  }
-  stand(420, 262, 14, 4.2); stand(118, 20, 9, 3.6);
-  for (let x = 258; x > 122; x -= 0.62) for (let k = 0; k < 3; k++) if (r() < 0.78 - k * 0.12) person(x + r() * 0.3, 2.95 + k * 0.28, -11.1 - k * 0.8 - r() * 0.3, true);
-  for (let x = 14; x > -178; x -= 0.72) for (let k = 0; k < 3; k++) if (r() < 0.66) person(x + r() * 0.3, 2.95 + k * 0.28, -11.2 - k * 0.8, true);
 
   // Harbour cargo transfer. A suspended service walk hangs from two red dock cranes.
   for (const x of [468, 538]) {
@@ -211,18 +200,16 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     }
   }
 
+  // ---- the race weekend: pit building, grandstands, bridges, screens and marshals
+  const event = weekend({ circuit, g, r: rng(17), crowd: person, lamps: lights, flag, nearest, ground: groundH, stands: 8, name: 5, bridges: 2, bays: 14, seats: [[R.ACC1, R.HULL], [R.ACC3, R.HULL], [R.ACC2, R.CARBON]], keep: [[2790, 2920]],
+    free: (x, y) => land(x, y) > 8 && !(y > 35 && y < 57 && x > -176 && x < 645) && Math.hypot(x + 170, y - 300) > 40 && !(x < -240 && x > -300 && Math.abs(y - 40) < 26) });
+  for (let x = 420; x > -178; x -= 0.66) for (let k = 0; k < 3; k++) if (r() < 0.72 - k * 0.12 && !event.taken(x, 12.2, 1)) person(x + r() * 0.3, 2.95 + k * 0.28, -11.1 - k * 0.8 - r() * 0.3, 0, 1, true);
+  airship(g, 120, 92, -150, 0.35, R.ACC1);
+
   // ---- palms and pines
-  function palm(x: number, y: number, z: number, h: number) {
-    const lean = (r() - 0.5) * 1.4, le2 = (r() - 0.5) * 1.2, path: V3[] = Array.from({ length: 6 }, (_, i) => { const t = i / 5; return [x + lean * t * t, y + h * t, z + le2 * t * t]; });
-    path.slice(0, -1).forEach((p, i) => g.tube([p, path[i + 1]], 0.23 - i * 0.022, R.TRUNK, 7)); const [cx, cy, cz] = path[5], n = 11, off = r() * 6;
-    for (let k = 0; k < n; k++) { const a = off + (k / n) * Math.PI * 2, up = 0.55 + 0.75 * ((k * 5) % 7) / 7, L = 2.5 + r() * 0.8, dx = Math.cos(a), dz = Math.sin(a);
-      const pt = (t: number, w: number, drop: number): V3 => [cx + dx * L * t - dz * w, cy + up * Math.sin(t * 2.1) * 1.3 - t * t * 1.9 - drop, cz + dz * L * t + dx * w];
-      for (let i = 0; i < 5; i++) { const t0 = i / 5, t1 = (i + 1) / 5, w0 = 0.42 * Math.sin(Math.PI * (t0 * 0.86 + 0.1)), w1 = 0.42 * Math.sin(Math.PI * (t1 * 0.86 + 0.1)); g.quad(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, w1, 0.24), pt(t0, w0, 0.24), R.TREE); g.quad(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, -w1, 0.24), pt(t0, -w0, 0.24), R.TREE2); } }
-  }
-  for (let x = 408; x > -160; x -= 24) if (x !== 240) palm(x + r() * 3, 2.7, 12.6, 6.4 + r() * 1.8);
-  for (let x = 250; x > -170; x -= 17) palm(x + r() * 3, 2.7, -27 - r() * 5, 7.5 + r() * 2.5);
-  function pine(x: number, y: number, z: number, s: number) { g.at(x, y, z, 0, s); g.tube([[0, 0, 0], [0.2, 2.6, 0.1], [0.05, 5, 0]], 0.2, R.TRUNK, 6); g.blob(0, 5.4, 0, 2.7, 0.95, 2.7, R.TREE, 11, 6); g.blob(0.9, 6.1, 0.3, 1.6, 0.75, 1.6, R.TREE2, 9, 5); g.pop(); }
-  function cypress(x: number, y: number, z: number, h: number) { g.at(x, y, z); g.lathe([[0.01, 0], [0.75, h * 0.18], [0.85, h * 0.4], [0.5, h * 0.75], [0.01, h]], () => R.TREE2, 8); g.pop(); }
+  for (let x = 408; x > -160; x -= 24) if (x !== 240) palmTree(g, r, x + r() * 3, 2.7, 12.6, 6.4 + r() * 1.8);
+  for (let x = 250; x > -170; x -= 17) { const z = -29 - r() * 5; if (!event.taken(x, -z, 2)) palmTree(g, r, x + r() * 3, 2.7, z, 7.5 + r() * 2.5); }
+  const pine = (x: number, y: number, z: number, s: number) => { if (!event.taken(x, -z, 3)) stonePine(g, r, x, y, z, 6.6 * s); }, cypress = (x: number, y: number, z: number, h: number) => { if (!event.taken(x, -z, 2)) cypressTree(g, r, x, y, z, h); };
 
   // ---- town
   const walls = [R.WALL1, R.WALL2, R.WALL3, R.WALL4];
@@ -287,6 +274,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     }
     g.pop();
   }
+  const lots: [number, number, number][] = []; // where houses stand, so trees can keep off them
   // Leave the easternmost lot open where Harbour Gate runs beside the waterfront.
   // Consume the lot's seed either way so the rest of the city stays in place.
   for (let x = 640; x > 268;) {
@@ -326,7 +314,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     if (cy < 100 && cx > -245 && cx < 640 && cy < 56) continue;
     if (land(cx, cy) < 14 || (cx < -255 && cy < 66)) continue; if (Math.hypot(cx + 170, cy - 300) < 34) continue;
     if (r() < smooth(300, 480, cy) * 0.95) { if (r() < 0.35) (r() < 0.5 ? pine(cx, groundH(cx, cy) - 0.3, -cy, 1 + r() * 0.6) : cypress(cx, groundH(cx, cy) - 0.3, -cy, 7 + r() * 5)); continue; }
-    const nd = nearest(cx, cy).d; if (nd < 11.5 + Math.max(w, d) / 2) { continue; }
+    const nd = nearest(cx, cy).d; if (nd < 11.5 + Math.max(w, d) / 2 || event.taken(cx, cy, Math.max(w, d) / 2 + 1)) { continue; } lots.push([cx, cy, Math.max(w, d) / 2 + 0.6]);
     house(cx, cy, w, d, 5.8 + Math.floor(r() * 3.4) * 2.9, seed);
     if (r() < 0.1) cypress(cx + w / 2 + 1, groundH(cx + w / 2, cy - d / 2 - 1) - 0.3, -(cy - d / 2 - 1), 7 + r() * 4);
   }
@@ -338,7 +326,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
     g.at(-21, 0, 5); g.box(0, 0, 0, 8.4, 34, 8.4, R.WALL2, { aoBase: 0.75 }); g.box(0, 34, 0, 9.4, 0.8, 9.4, R.LIGHTMETAL); g.box(0, 34.8, 0, 7.6, 7.2, 7.6, R.WALL2); for (const a of [0, 1, 2, 3]) { g.push(new THREE.Matrix4().makeRotationY((a * Math.PI) / 2)); g.box(0, 35.6, 3.7, 3, 5.2, 0.4, R.GLASS); for (const yy of [10, 20]) g.box(0, yy, 4.1, 1.4, 3.6, 0.4, R.GLASS); g.pop(); } g.box(0, 42, 0, 9, 0.7, 9, R.LIGHTMETAL); g.lathe([[5.6, 42.7], [0.01, 55]], () => R.ROOF, 4); g.pop();
     g.pop(); }
   // lighthouse at the tip of the headland
-  { const X = -828, Y = -62; g.at(X, Math.max(4, groundH(X, Y)) - 1, -Y, 0, 1.7); g.lathe([[7, 0], [6.6, 2.5], [4.3, 2.5], [4.1, 9], [3.7, 15.5], [3.35, 22], [3, 28.5]], (i) => (i === 3 || i === 5 ? R.ACC1 : R.HULL), 14); g.lathe([[4.3, 28.5], [4.3, 29.4], [2.2, 29.4], [2.2, 33]], (i) => (i < 2 ? R.METAL : R.LAMP), 12, glow); g.lathe([[3, 33], [2.7, 34.2], [0.3, 36.5], [0.01, 38.5]], () => R.ACC1, 12); g.pop(); }
+  { const X = -828, Y = -62; g.at(X, Math.max(4, groundH(X, Y)) - 1, -Y, 0, 1.7); g.lathe([[15, -9], [12.4, -4.6], [11, -2.4], [8.6, -0.7], [0.01, 0.15]], (i) => (i > 2 ? R.QUAY : R.STONE), 9); g.lathe([[8.1, -1.2], [8.1, 0.5], [7, 0.55]], () => R.HULL, 14); for (let k = 0; k < 9; k++) g.blob(Math.cos(k * 0.7) * 12.5, -4.4 + (k % 3), Math.sin(k * 0.7) * 12.5, 2.6, 2 + (k % 2), 2.4, R.STONE, 6, 4); g.lathe([[7, 0], [6.6, 2.5], [4.3, 2.5], [4.1, 9], [3.7, 15.5], [3.35, 22], [3, 28.5]], (i) => (i === 3 || i === 5 ? R.ACC1 : R.HULL), 14); g.lathe([[4.3, 28.5], [4.3, 29.4], [2.2, 29.4], [2.2, 33]], (i) => (i < 2 ? R.METAL : R.LAMP), 12, glow); g.lathe([[3, 33], [2.7, 34.2], [0.3, 36.5], [0.01, 38.5]], () => R.ACC1, 12); g.pop(); }
   // headland pines
   for (let k = 0; k < 150; k++) { const x = -270 - r() * 540, y = -80 + r() * 170; if (land(x, y) < 22 || nearest(x, y).d < 16) continue; pine(x, groundH(x, y) - 0.4, -y, 1.1 + r() * 0.8); }
   // tunnel mouth
@@ -423,10 +411,8 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
   }
   for (const [x, z, c] of [[72, 74, R.ACC1], [178, 108, R.ACC2], [-26, 92, R.ACC2], [-196, 152, R.ACC1], [438, 78, R.ACC1], [372, 268, R.ACC2], [-276, 322, R.ACC1], [116, 342, R.ACC2], [-622, 172, R.ACC1]] as [number, number, number][]) buoy(x, z, c);
 
-  // ---- far hills, as flat cut-outs
-  const ridge = (pts: [number, number][], base: number, amp: number, f: number, ph: number, role: number) => { for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 24; k++) { const t0 = k / 24, t1 = (k + 1) / 24, q = (t: number): [number, number, number] => { const x = lerp(pts[i][0], pts[i + 1][0], t), y = lerp(pts[i][1], pts[i + 1][1], t), u = (i + t) * f + ph, e = Math.sin(Math.PI * clamp((i + t) / (pts.length - 1))) ** 0.4; return [x, (base + amp * (Math.sin(u) * 0.5 + Math.sin(u * 2.3 + 1) * 0.3 + Math.sin(u * 5.1) * 0.12)) * e, -y]; }, a = q(t0), b = q(t1); farG.quad([a[0], -10, a[2]], [b[0], -10, b[2]], b, a, role, { flag: FLAG.FAR }); } };
-  ridge([[-2300, -300], [-2000, 500], [-1500, 1100], [-700, 1500], [200, 1650], [1200, 1500], [2000, 900], [2300, 0]], 330, 190, 1.7, 0.4, R.FAR2);
-  ridge([[-1500, 260], [-1150, 700], [-700, 930], [-100, 1000], [500, 980], [1100, 900], [1500, 500], [1600, -40]], 190, 90, 2.3, 2, R.FAR1);
+  // ---- hills behind the town
+  hills(farG, -0.1, 3.35, 1080, 1800, 460, 3, R.FAR1); hills(farG, -0.25, 3.6, 1800, 2600, 660, 11, R.FAR2);
 
   // ---- upper town: pale houses climb the western and eastern slopes, tiny blocks read as a real horizon town
   {
@@ -472,5 +458,9 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       if (tr() < 0.52) pine(x, h, -y, 0.9 + tr() * 0.7); else cypress(x, h, -y, 6.2 + tr() * 5.2);
     }
   }
+  // ---- street trees, hedges and wild grass along the climb and the headland
+  { const v = rng(43), home = (x: number, y: number, m: number) => lots.some(([a, b, q]) => Math.abs(a - x) < q + m && Math.abs(b - y) < q + m);
+    planting({ n: NS, step: D, at: (i, off) => { const p = P(i, off); return [p[0], -p[2]] as const; }, nearest, wall: WALL, r: v, every: 7, from: 2.6, to: 22, rows: 3, open: (x, y, m) => land(x, y) > 6 && !(y > 34 && y < 58 && x > -178 && x < 648) && y > 13 && !event.taken(x, y, m) && !home(x, y, m) && tunnelRoof(x, y) < 0,
+      kind: (x, y, i, out) => { const h = groundH(x, y), pick = v(); if (out < 5) { if (pick < 0.5) { tuft(g, v, x, h, -y, 0.7 + v() * 0.4); tuft(g, v, x + 1, h, -y + 0.6, 0.6); } else if (pick < 0.62) tree(g, v, x, h, -y, 5 + v() * 1.5); } else if (pick < 0.34) tree(g, v, x, h, -y, 6 + v() * 4); else if (pick < 0.5) cypress(x, h, -y, 7 + v() * 4); else if (pick < 0.62 && x < -240) pine(x, h, -y, 1.1 + v() * 0.5); else if (pick < 0.8) { const tx = circuit.tx[i] * 2.2, ty = circuit.ty[i] * 2.2; hedge(g, v, [x - tx, groundH(x - tx, y - ty), -y + ty], [x + tx, groundH(x + tx, y + ty), -y - ty], 1.1 + v() * 0.5); } else tuft(g, v, x, h, -y, 0.9); } }); }
   return { near: g.build(), far: farG.build(), fans, lights };
 }

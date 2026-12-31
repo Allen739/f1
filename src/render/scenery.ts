@@ -3,10 +3,12 @@ import { clamp, lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { Builder, type V3 } from './builder.ts';
 import type { City, Fan } from './city.ts';
+import { cypressTree, hedge, hills, palmTree, planting, stonePine, tree, tuft } from './flora.ts';
 import { frontage } from './grandstand.ts';
 import { LETTER_ROWS } from './lettering.ts';
+import { airship, parkedCar, weekend } from './paddock.ts';
 import { FLAG, ROLE as R } from './roles.ts';
-import { layTrack, signUV, type Dress, type Lamp } from './trackside.ts';
+import { FLOOD, layTrack, signUV, SODIUM, type Dress, type Lamp } from './trackside.ts';
 
 const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
@@ -24,8 +26,8 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], li
     return { d: Math.sqrt(best), p: at, i: Math.round(at.s / D) % NS };
   }
   const P = (i: number, off: number, up = 0): V3 => { const p = S[((i % NS) + NS) % NS]; return [p.x - p.ty * off, p.h + up, -(p.y + p.tx * off)]; };
-  const addFan = (x: number, y: number, z: number, dx: number, dz: number, near = false, spread = 0.45) => {
-    const shirt = [R.WALL1, R.WALL2, R.WALL3, R.HULL, R.ACC1, R.ACC2, R.ACC3, R.CARBON, R.HULL][Math.floor(r() * 9)], skin = [R.SKIN, R.TRUNK, R.SKIN, R.STONE][Math.floor(r() * 4)];
+  const addFan = (x: number, y: number, z: number, dx: number, dz: number, near = false, spread = 0.45, dress?: number) => {
+    const shirt = dress ?? [R.WALL1, R.WALL2, R.WALL3, R.HULL, R.ACC1, R.ACC2, R.ACC3, R.CARBON, R.HULL][Math.floor(r() * 9)], skin = [R.SKIN, R.TRUNK, R.SKIN, R.STONE][Math.floor(r() * 4)];
     fans.push({ x, y, z, shirt, skin, tall: 0.94 + r() * 0.16, turn: Math.atan2(dx, dz) + (r() - 0.5) * spread, wave: r() < (near ? 0.22 : 0.12) });
   };
   function flagAt(x: number, y: number, z: number, h: number, role: number, ph = 0, ry = 0, w = 2.4, tall = 1.5) {
@@ -69,64 +71,12 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], li
     for (const [z, role, ph] of [[-span + 1.2, R.ACC2, 0.3], [span - 1.2, R.HULL, 1.3], [-span + 5.8, R.ACC3, 2], [span - 5.8, R.ACC2, 2.6]] as const) flagAt(0, 8.7, z, 4.2, role, ph);
     g.pop();
   }
-  /** A temporary grandstand along a straight, sitting outside the barrier and facing the road. */
-  function trackStand(i: number, side: number, len: number, rows: number, roof: number) {
-    const p = S[((i % NS) + NS) % NS], n = Math.hypot(p.tx, p.ty), tx = p.tx / n, ty = p.ty / n;
-    const outX = side > 0 ? -ty : ty, outZ = side > 0 ? -tx : tx; // world x,z of left or right
-    const ox = p.x + outX * (WALL + 1.1), oz = -p.y + outZ * (WALL + 1.1), oy = p.h, ry = Math.atan2(outX, outZ); // outZ already points along the drawn world's z, which runs opposite to the map's y
-    g.at(ox, oy, oz, ry);
-    g.box(0, -0.4, 0, len, 1.25, 0.45, R.HULL);
-    for (let k = 0; k < rows; k++) {
-      const z = 0.55 + k * 0.95, yy = 0.85 + k * 0.52;
-      g.box(0, -0.4, z, len, yy + 0.4, 0.95, k % 2 ? R.CONCRETE : R.LIGHTMETAL, { aoBase: 0.8 });
-      for (let lx = -len / 2 + 0.6; lx < len / 2 - 0.4; lx += 0.74) if (r() < 0.82) {
-        const wx = ox + lx * Math.cos(ry) + z * Math.sin(ry), wz = oz - lx * Math.sin(ry) + z * Math.cos(ry);
-        addFan(wx, oy + yy - 0.02, wz, -outX, -outZ, false, 0.35);
-      }
-    }
-    const zb = 0.55 + rows * 0.95, top = 0.85 + rows * 0.52 + roof;
-    g.box(0, -0.4, zb, len, top + 0.4, 0.5, R.WALL2);
-    g.quad([-len / 2 - 0.8, top + 0.5, zb + 0.4], [len / 2 + 0.8, top + 0.5, zb + 0.4], [len / 2 + 0.8, top + 1.3, -0.7], [-len / 2 - 0.8, top + 1.3, -0.7], R.ACC1);
-    g.quad([-len / 2 - 0.8, top + 0.14, zb + 0.4], [len / 2 + 0.8, top + 0.14, zb + 0.4], [len / 2 + 0.8, top + 1.05, -0.7], [-len / 2 - 0.8, top + 1.05, -0.7], R.HULL);
-    g.quad([-len / 2 - 0.8, top + 1.0, -0.7], [len / 2 + 0.8, top + 1.0, -0.7], [len / 2 + 0.8, top + 1.45, -0.7], [-len / 2 - 0.8, top + 1.45, -0.7], R.ACC2);
-    for (let lx = -len / 2; lx <= len / 2 + 0.1; lx += Math.max(5, len / Math.round(len / 10))) {
-      g.box(lx, 0, zb, 0.26, top + 0.5, 0.26, R.METAL);
-      const wx = ox + lx * Math.cos(ry) + 0.8 * Math.sin(ry), wz = oz - lx * Math.sin(ry) + 0.8 * Math.cos(ry);
-      flagAt(wx, oy + top + 1.1, wz, 3.2, [R.ACC1, R.ACC2, R.HULL, R.ACC3][Math.abs(Math.round(lx)) % 4], lx, ry + Math.PI / 2, 2.0, 1.25);
-    }
-    g.pop();
-  }
-  /** Pick straight stretches around the lap for temporary stands. */
-  function autoStands(count: number, len: number, rows: number, roof: number) {
-    const used: number[] = [];
-    for (let pass = 0; pass < count * 8 && used.length < count; pass++) {
-      const i = Math.round(((pass * 0.37 + 0.17) % 1) * NS);
-      if (i < 18 || i > NS - 18) continue;
-      let straight = true, sum = 0;
-      for (let j = -18; j <= 18; j++) { const k = circuit.k[(i + j + NS) % NS]; sum += k; if (Math.abs(k) > 0.0075) straight = false; }
-      if (!straight) continue;
-      if (used.some((u) => Math.min(Math.abs(u - i), NS - Math.abs(u - i)) < 60 / D)) continue;
-      used.push(i);
-      const side = sum > 0 ? -1 : 1;
-      trackStand(i, side, len, rows, roof);
-    }
-  }
   /** The closest place to (x, y) where something `radius` metres across stands clear of the walls. */
   function clearOfRoad(x: number, y: number, radius: number): [number, number] {
     for (let k = 0; k < 6; k++) { const { d, p } = nearest(x, y), need = WALL + 1.2 + radius; if (d >= need) break; const side = (y - p.y) * p.tx - (x - p.x) * p.ty >= 0 ? 1 : -1; x += -p.ty * side * (need - d + 0.1); y += p.tx * side * (need - d + 0.1); }
     return [x, y];
   }
-  return { NS, HALF, WALL, D, S, P, nearest, clearOfRoad, addFan, flagAt, trackStand, autoStands, glow };
-}
-
-function ridge(farG: Builder, pts: [number, number][], base: number, amp: number, f: number, ph: number, role: number, scale = 1) {
-  for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 24; k++) {
-    const t0 = k / 24, t1 = (k + 1) / 24, q = (t: number): [number, number, number] => {
-      const x = lerp(pts[i][0], pts[i + 1][0], t), y = lerp(pts[i][1], pts[i + 1][1], t), u = (i + t) * f + ph, e = Math.sin(Math.PI * clamp((i + t) / (pts.length - 1))) ** 0.4;
-      return [x * scale, (base + amp * (Math.sin(u) * 0.5 + Math.sin(u * 2.3 + 1) * 0.3 + Math.sin(u * 5.1) * 0.12)) * e, -y * scale];
-    }, a = q(t0), b = q(t1);
-    farG.quad([a[0], -10, a[2]], [b[0], -10, b[2]], b, a, role, { flag: FLAG.FAR });
-  }
+  return { NS, HALF, WALL, D, S, P, nearest, clearOfRoad, addFan, flagAt, glow };
 }
 
 /** Estadio Sol: a football ground inside a fast park circuit, ringed by plazas, parking and city blocks. */
@@ -138,7 +88,7 @@ export function buildStadium(circuit: Circuit): City {
   const wob = (x: number, y: number) => Math.sin(x * 0.021 + y * 0.019) * 0.5 + Math.sin(x * 0.011 - y * 0.033 + 1.7) * 0.5;
   function inStadium(x: number, y: number) { return Math.abs(x - cx) < 150 && Math.abs(y - cy) < 112; }
   function groundH(x: number, y: number) {
-    const n = nearest(x, y), t = smooth(15, 58, n.d);
+    const n = nearest(x, y), t = smooth(32, 84, n.d);
     const base = inStadium(x, y) ? BASE : BASE + wob(x, y) * 1.2 + smooth(220, 700, Math.hypot(x + 20, y + 55)) * 10;
     return lerp(n.p.h - 0.3, base, t) - 0.05;
   }
@@ -150,14 +100,12 @@ export function buildStadium(circuit: Circuit): City {
       const X = x0 + i * step, Y = z0 + j * step, a = hh(i, j), b = hh(i + 1, j), c = hh(i + 1, j + 1), d = hh(i, j + 1);
       const dx = (b + c - a - d) * 0.5, dz = (d + c - a - b) * 0.5, l = Math.hypot(dx, step, dz);
       const nr: V3 = [-dx / l, step / l, -dz / l];
-      const role = inStadium(X + 10, Y + 10) ? R.STONE : Math.hypot(X - cx, Y - cy) < 280 ? R.QUAY : R.GRASS;
+      const role = Math.abs(X + 10 - cx) < 142 && Math.abs(Y + 10 - cy) < 106 ? R.QUAY : R.GRASS;
       g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step], role, {}, [nr, nr, nr, nr]);
     }
     // outer parkland skirt to meet the horizon
     for (const [x, z, w, d] of [[0, -3600, 8000, 2840], [0, 3600, 8000, 2840], [-3800, 0, 2840, 1520], [3800, 0, 2840, 1520]]) farG.quad([x - w / 2, 1.5, z - d / 2], [x + w / 2, 1.5, z - d / 2], [x + w / 2, 1.5, z + d / 2], [x - w / 2, 1.5, z + d / 2], R.GRASS, { flag: FLAG.FAR });
   }
-  // ---- park circuit stands and plaza dressing
-  kit.autoStands(5, 56, 11, 3.8);
   // floodlight masts around the circuit and stadium
   for (const [x, y, h] of [[-330, -140, 27], [330, -140, 27], [-320, 160, 27], [300, 170, 27], [cx - 128, cy + 90, 24], [cx + 128, cy + 90, 24]].map(([a, b, tall]) => [...kit.clearOfRoad(a, b, 5), tall])) {
     const b = groundH(x, y); g.at(x, b, -y);
@@ -214,7 +162,10 @@ export function buildStadium(circuit: Circuit): City {
       // steep upper tier and cantilever roof
       for (let k = 0; k < 8; k++) { const zz = zBack + k * 0.75, yy = top + 0.2 + k * 0.62; g.box(0, yy - 0.62, zz, len, 0.62, 0.75, R.CONCRETE, { aoBase: 0.8 }); g.box(0, yy, zz - 0.02, len - 0.5, 0.09, 0.42, seedRole, { ao: 0.96 }); }
       const roofY = top + 8.4, back = zBack + 6.6;
-      g.box(0, -0.5, back + 0.45, len + 3.5, roofY + 0.5, 0.75, R.WALL2, { layer: 'facade', seed: 0.37, aoBase: 0.76 });
+      // the shell: a glass concourse, coloured panels above it, and steel fins that lean out to carry the roof
+      g.box(0, -0.5, back + 0.45, len + 3.5, roofY + 0.5, 0.6, R.CONCRETE, { aoBase: 0.7 }); g.box(0, 4.2, back + 0.8, len + 2, 5.2, 0.2, R.GLASS); for (const yy of [4.1, 6.8, 9.4]) g.box(0, yy, back + 0.95, len + 2.4, 0.22, 0.5, R.LIGHTMETAL);
+      const bays = Math.round(len / 5.6), bw = len / bays; for (let k = 0; k < bays; k++) { const lx = -len / 2 + (k + 0.5) * bw, tint = [seedRole, R.HULL, R.LIGHTMETAL, R.HULL][(k * 7 + (k >> 2)) % 4]; g.quad([lx - bw * 0.46, 9.8, back + 0.9], [lx + bw * 0.46, 9.8, back + 0.9], [lx + bw * 0.46, roofY - 0.6, back + 2.1], [lx - bw * 0.46, roofY - 0.6, back + 2.1], tint, { ao: [0.75, 0.75, 1, 1] }); }
+      for (let k = 0; k <= bays; k++) { const lx = -len / 2 + k * bw; for (const e of [-0.12, 0.12]) g.quad([lx + e, -0.4, back + 0.8], [lx + e, -0.4, back + 1.9], [lx + e, roofY + 1.6, back + 4.2], [lx + e, roofY + 1.2, back + 0.8], R.HULL); g.quad([lx - 0.12, -0.4, back + 1.9], [lx + 0.12, -0.4, back + 1.9], [lx + 0.12, roofY + 1.6, back + 4.2], [lx - 0.12, roofY + 1.6, back + 4.2], R.HULL); g.quad([lx - 0.05, 0.6, back + 1.96 + 0.1], [lx + 0.05, 0.6, back + 2.06], [lx + 0.05, roofY + 1.4, back + 4.24], [lx - 0.05, roofY + 1.4, back + 4.24], R.LAMP, glow); }
       g.quad([-len / 2 - 2, roofY + 0.55, back + 0.1], [len / 2 + 2, roofY + 0.55, back + 0.1], [len / 2 + 2, roofY + 1.1, -0.5], [-len / 2 - 2, roofY + 1.1, -0.5], R.HULL);
       g.quad([-len / 2 - 2, roofY + 0.1, back + 0.1], [len / 2 + 2, roofY + 0.1, back + 0.1], [len / 2 + 2, roofY + 0.85, -0.5], [-len / 2 - 2, roofY + 0.85, -0.5], R.ACC1);
       g.quad([-len / 2 - 2, roofY + 0.85, -0.5], [len / 2 + 2, roofY + 0.85, -0.5], [len / 2 + 2, roofY + 1.25, -0.5], [-len / 2 - 2, roofY + 1.25, -0.5], R.ACC2);
@@ -259,12 +210,12 @@ export function buildStadium(circuit: Circuit): City {
     for (const [x, y, w, d] of lots) {
       const nd = nearest(x, y).d;
       if (nd < Math.max(w, d) * 0.55) continue;
-      g.box(x, groundH(x, y) - 0.05, -y, w, 0.14, d, R.CARBON, { ao: 0.96 });
-      for (let q = -w / 2 + 4; q < w / 2 - 4; q += 4.2) g.box(x + q, groundH(x, y) + 0.1, -y, 0.09, 0.015, d - 5, R.PAINT);
+      const deck = Math.max(...[-0.5, 0, 0.5].flatMap((a) => [-0.5, 0, 0.5].map((b) => groundH(x + a * w, y + b * d)))) + 0.2; g.box(x, deck - 4, -y, w, 4, d, R.CONCRETE, { top: R.CARBON, ao: 0.96 });
+      for (let q = -w / 2 + 4; q < w / 2 - 4; q += 4.2) g.box(x + q, deck, -y, 0.09, 0.015, d - 5, R.PAINT);
       for (let q = 0; q < Math.floor(w / 14); q++) for (let row = 0; row < 2; row++) if (r() < 0.74) {
         const px = x - w / 2 + 8 + q * 12 + r() * 1.2, py = y - d * 0.27 + row * d * 0.5;
-        const role = [R.ACC1, R.ACC2, R.ACC3, R.HULL, R.CARBON, R.WALL4][Math.floor(r() * 6)], gy = groundH(px, py) + 0.12;
-        g.at(px, gy, -py, Math.PI / 2 * (row ? -1 : 1)); g.box(0, 0.22, 0, 1.85, 0.58, 4.1, role); g.box(0, 0.8, 0.1, 1.55, 0.55, 2.1, R.GLASS); g.box(0, 0.8, -0.15, 1.7, 0.18, 2.3, role); g.pop();
+        const role = [R.ACC1, R.ACC2, R.ACC3, R.HULL, R.CARBON, R.WALL4][Math.floor(r() * 6)], gy = deck;
+        parkedCar(g, px, gy, -py, row ? 0 : Math.PI, role);
       }
     }
     // team transporters lined up behind the paddock
@@ -278,20 +229,24 @@ export function buildStadium(circuit: Circuit): City {
       for (const z of [-4.2, 4.1]) for (const q of [-1.35, 1.35]) g.box(q, 0, z, 0.45, 0.95, 0.95, R.TYRE);
       g.pop();
     }
+    // a park all round it
+    const pk = rng(59); for (let k = 0; k < 230; k++) { const a = pk() * Math.PI * 2, d = 1.12 + pk() * 0.75, x = cx + Math.cos(a) * 158 * d, y = cy + Math.sin(a) * 124 * d; if (nearest(x, y).d < WALL + 26 || inStadium(x, y)) continue; const h = groundH(x, y), q = pk(); if (q < 0.62) tree(g, pk, x, h, -y, 6 + pk() * 5); else if (q < 0.72) cypressTree(g, pk, x, h, -y, 8 + pk() * 3); else { const ang = pk() * 3.14, ex = Math.cos(ang) * 2.6, ey = Math.sin(ang) * 2.6; hedge(g, pk, [x - ex, h, -y + ey], [x + ex, h, -y - ey], 1.2); } }
     // palms around the plazas
     const tp = rng(43);
     for (let k = 0; k < 42; k++) {
       const a = (k / 42) * Math.PI * 2, rx = 148 + tp() * 4, rz = 116 + tp() * 4;
       const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * rz;
       if (nearest(x, y).d < WALL + 3) continue;
-      const gy = groundH(x, y); const lean = (tp() - 0.5) * 1.6, lean2 = (tp() - 0.5) * 1.3, h = 7 + tp() * 2.2, path: V3[] = Array.from({ length: 6 }, (_, i) => { const t = i / 5; return [x + lean * t * t, gy + h * t, -y + lean2 * t * t]; });
-      path.slice(0, -1).forEach((p, i) => g.tube([p, path[i + 1]], 0.24 - i * 0.02, R.TRUNK, 7));
-      const [px, py, pz] = path[5], n = 11, off = tp() * 6;
-      for (let q = 0; q < n; q++) { const aa = off + (q / n) * Math.PI * 2, up = 0.55 + 0.75 * ((q * 5) % 7) / 7, L = 2.6 + tp() * 0.8, dx = Math.cos(aa), dz = Math.sin(aa);
-        const pt = (t: number, w: number, drop: number): V3 => [px + dx * L * t - dz * w, py + up * Math.sin(t * 2.1) * 1.3 - t * t * 1.9 - drop, pz + dz * L * t + dx * w];
-        for (let i = 0; i < 4; i++) { const t0 = i / 4, t1 = (i + 1) / 4, w0 = 0.42 * Math.sin(Math.PI * (t0 * 0.86 + 0.1)), w1 = 0.42 * Math.sin(Math.PI * (t1 * 0.86 + 0.1)); g.quad(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, w1, 0.24), pt(t0, w0, 0.24), R.TREE); g.quad(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, -w1, 0.24), pt(t0, -w0, 0.24), R.TREE2); } }
+      palmTree(g, tp, x, groundH(x, y), -y, 7 + tp() * 2.2);
     }
   }
+
+  // ---- the race weekend: pit building, grandstands, bridges, screens and marshals
+  const event = weekend({ circuit, g, r: rng(17), crowd: addFan, lamps: lights, flag: flagAt, nearest, ground: groundH, stands: 11, name: 5, bridges: 3, bays: 12, seats: [[R.ACC1, R.HULL], [R.ACC2, R.CARBON], [R.ACC3, R.HULL]] });
+  // the ground lit for the evening: the pitch from the roofs, warm lamps round the outside
+  for (const x of [-40, 0, 40]) for (const y of [-22, 22]) lights.push({ x: cx + x, y: BASE + 22, z: -(cy + y), colour: FLOOD, power: 2.1, reach: 24, height: 22 });
+  for (let k = 0; k < 26; k++) { const a = (k / 26) * Math.PI * 2, x = cx + clamp(Math.cos(a) * 1.5, -1, 1) * 132, y = cy + clamp(Math.sin(a) * 1.5, -1, 1) * 98; lights.push({ x, y: BASE + 6, z: -y, colour: k % 2 ? SODIUM : FLOOD, power: 1.5, reach: 10, height: 6 }); }
+  airship(g, 40, 96, 120, -0.4, R.ACC3); const lots: [number, number, number][] = [];
 
   // ---- surrounding city blocks and tree-lined avenues
   {
@@ -316,12 +271,12 @@ export function buildStadium(circuit: Circuit): City {
       if (Math.hypot(gx - cx, gy - cy) < 210) continue;
       const w = 24 + seedR() * 20, d = 16 + seedR() * 12, h = 10 + Math.floor(seedR() * 5) * 3.4, seed = seedR(), jx = gx + (seedR() - 0.5) * 14, jy = gy + (seedR() - 0.5) * 12;
       if (nearest(jx, jy).d < Math.max(w, d) * 0.72 + WALL + 8) continue;
-      if (Math.hypot(jx - cx, jy - cy) < 200) continue;
+      if (Math.hypot(jx - cx, jy - cy) < 200 || event.taken(jx, jy, Math.max(w, d) * 0.6 + 2)) continue; lots.push([jx, jy, Math.max(w, d) / 2 + 2]);
+      for (const e of [-1, 1]) { const lx = jx + e * (w / 2 + 5), ly = jy - d / 2 - 5, b = groundH(lx, ly); if (nearest(lx, ly).d < WALL + 6) continue; g.tube([[lx, b, -ly], [lx, b + 6.6, -ly], [lx - e * 1.4, b + 7, -ly]], 0.08, R.METAL, 5); g.box(lx - e * 1.6, b + 6.86, -ly, 0.8, 0.12, 0.3, R.LAMP, glow); lights.push({ x: lx - e * 1.6, y: b + 7, z: -ly, colour: SODIUM, power: 1, reach: 11, height: 7 }); }
       block(jx, jy, w, d, h, seed, (seedR() - 0.5) * 0.12);
     }
     // hills with pale city roofs on the horizon
-    ridge(farG, [[-2300, -300], [-2000, 500], [-1500, 1100], [-700, 1500], [200, 1650], [1200, 1500], [2000, 900], [2300, 0]], 240, 150, 1.7, 0.4, R.FAR2);
-    ridge(farG, [[-1500, 260], [-1150, 700], [-700, 930], [-100, 1000], [500, 980], [1100, 900], [1500, 500], [1600, -40]], 140, 70, 2.3, 2, R.FAR1);
+    hills(farG, -0.4, 3.7, 760, 1650, 300, 5, R.FAR1); hills(farG, -0.6, 3.9, 1700, 2500, 520, 13, R.FAR2); hills(farG, 3.9, 5.7, 1500, 2400, 260, 21, R.FAR2);
     const ft = rng(67);
     for (let k = 0; k < 180; k++) {
       const x = -700 + ft() * 1400, y = 390 + ft() * 380, sc = 0.9 + ft() * 0.9;
@@ -329,6 +284,10 @@ export function buildStadium(circuit: Circuit): City {
       farG.box(x, groundH(x, y) - 1 + (7 + ft() * 8) * sc, -y, 6.4 * sc, 1.6 * sc, 6.4 * sc, ft() < 0.6 ? R.ROOF : R.ROOF2, { flag: FLAG.FAR });
     }
   }
+  // ---- park trees, clipped hedges and long grass round the lap
+  { const v = rng(47), home = (x: number, y: number, m: number) => lots.some(([a, b, q]) => Math.abs(a - x) < q + m && Math.abs(b - y) < q + m), built = g.footprint(3, groundH, ['road', 'apron', 'fence', 'flag', 'leaf']);
+    planting({ n: NS, step: D, at: (i, off) => { const p = P(i, off); return [p[0], -p[2]] as const; }, nearest, wall: WALL, r: v, every: 6, from: 2.6, to: 40, rows: 4, open: (x, y, m) => !event.taken(x, y, m) && !home(x, y, m) && !built(x, y) && !inStadium(x, y),
+      kind: (x, y, i, out) => { const h = groundH(x, y), pick = v(); if (out < 5) { if (pick < 0.45) { tuft(g, v, x, h, -y, 0.6 + v() * 0.4); tuft(g, v, x + 1.1, h, -y + 0.5, 0.6); } else if (pick < 0.7) { const tx = circuit.tx[i] * 1.5, ty = circuit.ty[i] * 1.5; hedge(g, v, [x - tx, h, -y + ty], [x + tx, h, -y - ty], 1); } } else if (pick < 0.44) tree(g, v, x, h, -y, 6.5 + v() * 5.5); else if (pick < 0.54) palmTree(g, v, x, h, -y, 7 + v() * 2); else if (pick < 0.66) cypressTree(g, v, x, h, -y, 8 + v() * 4); else if (pick < 0.8) tuft(g, v, x, h, -y, 0.9); } }); }
   return { near: g.build(), far: farG.build(), fans, lights };
 }
 
@@ -362,11 +321,10 @@ export function buildAirfield(circuit: Circuit): City {
       const X = x0 + i * step, Y = z0 + j * step, a = H[j * cnt + i], b = H[j * cnt + i + 1], c = H[(j + 1) * cnt + i + 1], d = H[(j + 1) * cnt + i];
       if (Math.max(a, b, c, d) < -6) continue;
       const dx = (b + c - a - d) * 0.5, dz = (d + c - a - b) * 0.5, l = Math.hypot(dx, step, dz), nr: V3 = [-dx / l, step / l, -dz / l];
-      const cx = X + step / 2, cy = Y + step / 2, ld = land(cx, cy), role = ld < 95 ? R.GRASS : Math.abs(cx) < 450 && Math.abs(cy) < 250 ? R.QUAY : (wob(cx * 1.3, cy * 1.1) > 0.1 ? R.GRASS : R.QUAY);
+      const cx = X + step / 2, cy = Y + step / 2, ld = land(cx, cy), role = ld < 95 || (nearest(cx, cy).d < 62 && Math.abs(cy + 190) > 60) ? R.GRASS : Math.abs(cx) < 450 && Math.abs(cy) < 250 ? R.QUAY : (wob(cx * 1.3, cy * 1.1) > 0.1 ? R.GRASS : R.QUAY);
       g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step], role, {}, [nr, nr, nr, nr]);
     }
   }
-  kit.autoStands(3, 46, 9, 3.4);
 
   // ---- runways, taxiways, markings and edge lights
   const runway = (cx: number, cy: number, len: number, wid: number, ry: number) => {
@@ -481,8 +439,8 @@ export function buildAirfield(circuit: Circuit): City {
     for (const s of [-1, 1]) { g.box(0, 0.55, s * 17.6, 58, 1.25, 0.45, R.CONCRETE); g.box(s * 31.8, 0.55, 0, 0.45, 1.25, 36, R.CONCRETE); }
     for (let k = 0; k < 4; k++) {
       const x = -22.5 + k * 15;
-      g.lathe([[0.01, 0.55], [6.7, 0.55], [7.0, 1.1], [7.0, 8.4], [6.7, 8.9], [0.01, 9.4]], (i) => (i === 0 || i === 5 ? R.LIGHTMETAL : i === 2 || i === 3 ? (k % 2 ? cols[k] : R.WALL3) : R.HULL), 18, { ao: 0.97 });
-      g.lathe([[0.01, 9.4], [1.8, 9.5], [1.9, 9.9], [1.5, 10.1]], () => R.METAL, 10);
+      g.at(x, 0, 0); g.lathe([[0.01, 0.55], [6.7, 0.55], [7.0, 1.1], [7.0, 8.4], [6.7, 8.9], [0.01, 9.4]], (i) => (i === 0 || i === 5 ? R.LIGHTMETAL : i === 2 || i === 3 ? (k % 2 ? cols[k] : R.WALL3) : R.HULL), 18, { ao: 0.97 });
+      g.lathe([[0.01, 9.4], [1.8, 9.5], [1.9, 9.9], [1.5, 10.1]], () => R.METAL, 10); g.pop();
       g.box(x, 0.75, 0, 1.2, 7.9, 0.12, cols[k]); g.box(x, 4.5, 7.05, 1.8, 2.6, 0.18, cols[k]);
       g.tube([[x, 10.0, 0], [x, 10.4, 10], [x, 2.5, 11.6]], 0.22, R.METAL, 6); g.tube([[x, 2.5, 11.6], [x + 6.5, 2.5, 11.6]], 0.24, cols[k], 6);
       for (let q = -5; q <= 5; q += 2.5) { g.box(x + q, 0.55, 7.25, 0.12, 6.2, 0.12, R.METAL); }
@@ -598,6 +556,10 @@ export function buildAirfield(circuit: Circuit): City {
     }
   }
 
+  // ---- the race weekend: pit building, grandstands, bridges, screens and marshals
+  const event = weekend({ circuit, g, r: rng(17), crowd: addFan, lamps: lights, flag: flagAt, nearest, ground: groundH, stands: 9, name: 5, bridges: 3, bays: 12, seats: [[R.ACC3, R.HULL], [R.ACC2, R.CARBON], [R.ACC1, R.HULL]], free: (x, y) => land(x, y) > 14 });
+  airship(g, 60, 104, 170, 0.3, R.ACC2);
+
   // ---- scattered village, trees and far coastal ridge
   {
     const walls = [R.WALL1, R.WALL2, R.WALL3, R.WALL4], vr = rng(71);
@@ -620,7 +582,7 @@ export function buildAirfield(circuit: Circuit): City {
     for (let gy = 240; gy <= 450; gy += 54) for (let gx = -660; gx <= 840; gx += 62) {
       const seed = vr(), w = 9 + vr() * 7, d = 8 + vr() * 5, h = 5.2 + Math.floor(vr() * 4) * 2.7;
       const x = gx + (vr() - 0.5) * 12, y = gy + (vr() - 0.5) * 12;
-      if (land(x, y) < 90 || nearest(x, y).d < Math.max(w, d) / 2 + WALL + 14 || (Math.hypot(x - 520, y - 320) < 26) || vr() < 0.45) continue;
+      if (land(x, y) < 90 || nearest(x, y).d < Math.max(w, d) / 2 + WALL + 14 || (Math.hypot(x - 520, y - 320) < 26) || vr() < 0.45 || event.taken(x, y, Math.max(w, d) * 0.6 + 2)) continue;
       cottage(x, y, w, d, h, seed, (vr() - 0.5) * 0.2);
     }
     const tr = rng(79);
@@ -628,12 +590,13 @@ export function buildAirfield(circuit: Circuit): City {
       const x = -680 + tr() * 1560, y = -440 + tr() * 900;
       if (land(x, y) < 35 || nearest(x, y).d < WALL + 10) continue;
       const gy = groundH(x, y) - 0.2;
-      if (tr() < 0.55) {
-        const s = 0.8 + tr() * 0.8; g.at(x, gy, -y, 0, s); g.tube([[0, 0, 0], [0.18, 2.5, 0.08], [0.04, 4.6, 0]], 0.19, R.TRUNK, 6); g.blob(0, 5.0, 0, 2.6, 0.9, 2.6, R.TREE, 10, 5); g.blob(0.8, 5.6, 0.3, 1.5, 0.7, 1.5, R.TREE2, 8, 4); g.pop();
-      } else { const h = 6 + tr() * 5; g.lathe([[0.01, 0], [0.7, h * 0.18], [0.8, h * 0.4], [0.45, h * 0.75], [0.01, h]], () => R.TREE2, 8); }
+      if (event.taken(x, y, 4)) continue; const q = tr(); if (q < 0.5) stonePine(g, tr, x, gy, -y, 6 + tr() * 4); else if (q < 0.75) cypressTree(g, tr, x, gy, -y, 7 + tr() * 5); else tree(g, tr, x, gy, -y, 6 + tr() * 4);
     }
-    ridge(farG, [[-2400, 1200], [-1700, 1500], [-900, 1600], [0, 1550], [900, 1620], [1800, 1500], [2500, 1100]], 150, 120, 1.6, 0.8, R.FAR2);
-    ridge(farG, [[-1600, 850], [-1000, 950], [-300, 1000], [500, 960], [1250, 880], [1800, 700]], 80, 65, 2.1, 1.4, R.FAR1);
+    hills(farG, 0.15, 3.0, 900, 1650, 210, 7, R.FAR1); hills(farG, -0.1, 3.3, 1650, 2500, 420, 17, R.FAR2);
   }
+  // ---- pines and dune grass round the lap
+  { const v = rng(47), built = g.footprint(3, groundH, ['road', 'apron', 'fence', 'flag', 'leaf']), strip = (x: number, y: number) => (Math.abs(y + 105) < 36 && x > -350 && x < 530) || (Math.abs(y - 110) < 24 && x > -200 && x < 300);
+    planting({ n: NS, step: D, at: (i, off) => { const p = P(i, off); return [p[0], -p[2]] as const; }, nearest, wall: WALL, r: v, every: 7, from: 2.6, to: 34, rows: 4, open: (x, y, m) => land(x, y) > 6 && !event.taken(x, y, m) && !built(x, y) && !strip(x, y),
+      kind: (x, y, i, out) => { const h = groundH(x, y), pick = v(); if (out < 6 || pick < 0.42) { for (let k = 0; k < 3; k++) tuft(g, v, x + (v() - 0.5) * 2.4, h, -y + (v() - 0.5) * 2.4, 0.6 + v() * 0.6); } else if (pick < 0.66) stonePine(g, v, x, h, -y, 7 + v() * 4); else if (pick < 0.72) tree(g, v, x, h, -y, 5 + v() * 3); else if (pick < 0.78) { const tx = circuit.tx[i] * 1.5, ty = circuit.ty[i] * 1.5; hedge(g, v, [x - tx, h, -y + ty], [x + tx, h, -y - ty], 1.2); }; } }); }
   return { near: g.build(), far: farG.build(), fans, lights };
 }

@@ -17,7 +17,7 @@ type Parts = { light: Light; carVertex: () => { W: N; Nw: N; P0: N }; row: (i: n
  * One material for the whole field, because every car is drawn in one call.
  */
 export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
-  const { maps, sunlight, lightAt, lampsAt, air, mirrorAt, grit } = light, car = new THREE.NodeMaterial(); car.name = 'car'; car.side = THREE.DoubleSide;
+  const { maps, sunlight, lightAt, lampsAt, air, mirrorAt, grit } = light, car = new THREE.NodeMaterial(); car.name = 'car'; car.side = THREE.DoubleSide; car.depthWrite = false; // its shape is already laid down, so hidden paint can be skipped before it is worked out
   const vNormal = T.varyingProperty('vec3', 'vCarN'), W = T.varyingProperty('vec3', 'vCarW'), vsh = T.varyingProperty('vec3', 'vCarSh'), vLocal = T.varyingProperty('vec3', 'vCarL'), vFace = T.varyingProperty('vec3', 'vCarF');
   const both = Fn(() => { const { W: w, Nw, P0 } = carVertex(); vLocal.assign(P0); vFace.assign(T.attribute('nrm', 'vec4').xyz); vNormal.assign(Nw); return w; });
   const C = row(5), team = C.y, r0 = byte(tag.x), r1 = byte(tag.y), shift = (r: N) => select(r.greaterThanEqual(int(ROLE.CAR0)), r.add(team.mul(3).add(0.5).toInt()), r), a = shift(r0), b = shift(r1), part = tag.w.mul(255);

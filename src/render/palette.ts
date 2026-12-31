@@ -26,9 +26,9 @@ export const PATTERNS: Pattern[] = [[2, 0.1, 2.5, 5.0], [1, 0.12, 1.4, 4.4], [3,
 
 /** What things are made of, in the colour they would be under plain white light. Whitewash stays white; everything round it is a real material. */
 const MATERIALS: Record<string, string> = {
-  ROAD: '#5A5B5F', PAINT: '#EDEBE6', KERB_A: '#C8201A', KERB_B: '#EFECE6', CONCRETE: '#A9A6A0', QUAY: '#8E8A84',
-  GRASS: '#4F6B2C', FAR1: '#4A5D33', FAR2: '#5C6A4A', WALL1: '#F1ECE2', WALL2: '#F6F2EA', WALL3: '#E4CDA4', WALL4: '#DDAE92',
-  ROOF: '#B4613F', ROOF2: '#8F8A84', GLASS: '#2B3440', TREE: '#3D5A24', TREE2: '#5B7430', TRUNK: '#6B5440',
+  ROAD: '#494A4E', PAINT: '#EDEBE6', KERB_A: '#C8201A', KERB_B: '#EFECE6', CONCRETE: '#9A9791', QUAY: '#817D77',
+  GRASS: '#4B5A31', FAR1: '#4C5A3E', FAR2: '#5F6A56', WALL1: '#DED6C8', WALL2: '#E3DDD0', WALL3: '#D8BE94', WALL4: '#CF9C80',
+  ROOF: '#B4613F', ROOF2: '#8F8A84', GLASS: '#2B3440', TREE: '#31462A', TREE2: '#526538', TRUNK: '#5C4C3E',
   METAL: '#4C4E55', LIGHTMETAL: '#B9BBBF', ACC1: '#D8281D', ACC2: '#F2A81D', ACC3: '#127C88', TYRE: '#1B1B1D', CARBON: '#1D1E22',
   SKIN: '#C99A78', HULL: '#F2F0EB', LAMP: '#FFF4DC', RAIN: '#FF2A1C', STONE: '#9C9284', SHUTTER: '#4E7F86',
 };
@@ -37,8 +37,8 @@ const pal = (over: Record<string, string> = {}) => ({ ...MATERIALS, ...over });
 /** Clear day, golden hour, sunset and floodlit night. */
 export const MOODS: Record<Time, Mood> = {
   day: {
-    lamp: 0, win: '#FFD08A', sun: [52, 41, 1], disc: [52, 41], sunCol: '#FFF0DA', sunPow: 3.5, skyAmb: '#9CC0F2', gndAmb: '#B09C82', ambPow: 1.05,
-    cloud: ['#FFF8EC', '#8FA9CC'], cloudPow: 1.55, high: 1, fog: ['#CFE0F0', '#A9C8E8'], fogD: 5200,
+    lamp: 0, win: '#FFD08A', sun: [52, 41, 1], disc: [52, 41], sunCol: '#FFEBD0', sunPow: 2.75, skyAmb: '#9ABBEA', gndAmb: '#9A9186', ambPow: 0.88,
+    cloud: ['#FFF8EC', '#8FA9CC'], cloudPow: 1.55, high: 1, fog: ['#CBDCEC', '#A6C2DF'], fogD: 3300,
     sky: ['#FFFFFF', '#EAF4FF', '#B9D7F2', '#8DBEEE', '#4F93DC', '#1F5FB4'], sea: ['#1F7FA6', '#0B4A72', '#FFFFFF', '#BFE4EE'], pal: pal(),
   },
   golden: {
@@ -47,12 +47,12 @@ export const MOODS: Record<Time, Mood> = {
     sky: ['#FFF3D6', '#FFC274', '#FFD0A4', '#E3C4CC', '#8FB2E2', '#4C7FCC'], sea: ['#1F7E9E', '#0C4766', '#FFC98C', '#A9D3DC'], pal: pal(),
   },
   dusk: {
-    lamp: 0.34, win: '#FFC46C', sun: [56, 9, 1], disc: [24, 0.6], sunCol: '#FF7A5C', sunPow: 3.1, skyAmb: '#6C72C4', gndAmb: '#80506E', ambPow: 0.78,
-    cloud: ['#FF7E66', '#54528E'], cloudPow: 1.5, high: 0, fog: ['#FF9270', '#8E78B4'], fogD: 2100,
-    sky: ['#FFE2AE', '#FF8C58', '#F77E68', '#B7669A', '#5A4FA2', '#2A327C'], sea: ['#3D4A8E', '#1D2560', '#FF9F72', '#9A84BE'], pal: pal(),
+    lamp: 0.34, win: '#FFC46C', sun: [56, 9, 1], disc: [24, 0.6], sunCol: '#FF8A5E', sunPow: 3.3, skyAmb: '#6F7DB2', gndAmb: '#7C6260', ambPow: 1.05,
+    cloud: ['#FF9468', '#4A5278'], cloudPow: 1.5, high: 0, fog: ['#F4A07A', '#8482A2'], fogD: 2200,
+    sky: ['#FFE6B4', '#FF9A56', '#F0906A', '#A57C90', '#4F5F96', '#1F2F66'], sea: ['#2F4C7E', '#152650', '#FFA672', '#8E8CB0'], pal: pal(),
   },
   night: {
-    lamp: 1, win: '#FFBE66', sun: [38, 58, 0], disc: [26, 15], sunCol: '#8FA8FF', sunPow: 0.1, skyAmb: '#2C3F80', gndAmb: '#2A2A48', ambPow: 0.62,
+    lamp: 1, win: '#FFBE66', sun: [38, 58, 0], disc: [26, 15], sunCol: '#8FA8FF', sunPow: 0.1, skyAmb: '#3A4872', gndAmb: '#30303E', ambPow: 0.78,
     cloud: ['#5C6FA8', '#1D2547'], cloudPow: 0.5, high: 1, fog: ['#26305E', '#151D40'], fogD: 2600,
     sky: ['#EEF1FF', '#34467E', '#3A3F6E', '#1A2450', '#0B1230', '#050817'], sea: ['#12204A', '#070D26', '#FFCB7A', '#3E5796'], pal: pal(),
   },

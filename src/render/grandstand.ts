@@ -1,39 +1,30 @@
-import { Builder } from './builder.ts';
+import { Builder, type V3 } from './builder.ts';
 import { ROLE as R } from './roles.ts';
 
-/** Facing +Z. Flags 1 and 2 rotate around the shoulders, 3 is the optional visor. */
-export function spectator(distant = false) {
+/**
+ * One person facing +Z, about 1.75 m tall, in three grades: 0 up close, 1 across the road, 2 far away.
+ * Flags say which parts move or come and go: 1 and 2 are the arms, 3 a cap, 4 long hair, 5 a small flag held up in the right hand.
+ */
+export function spectator(grade = 0) {
   const b = new Builder();
-  if (distant) {
-    // Coarse silhouettes retain the same shoulder pivots and individual animation.
-    const panel = (x:number,y:number,w:number,h:number,role:number,flag=0) => {
-      b.quad([x-w,y,0],[x+w,y,0],[x+w,y+h,0],[x-w,y+h,0],role,{flag});
-    };
-    panel(0,0,0.17,0.75,R.CARBON);
-    b.box(0,0.72,0,0.42,0.63,0.23,R.HULL);
-    b.box(0,1.35,0,0.23,0.3,0.22,R.SKIN);
-    panel(-0.25,0.68,0.06,0.56,R.SKIN,1);
-    panel(0.25,0.68,0.06,0.56,R.SKIN,2);
-    return b.build()[0].geometry;
+  if (grade === 2) { // a folded card for the body and one for the head: seen from anywhere in front it has volume
+    const fold = (y0: number, y1: number, w: number, d: number, role: number, flag = 0) => { b.quad([-w, y0, -d], [0, y0, d], [0, y1, d], [-w, y1, -d], role, { flag }); b.quad([0, y0, d], [w, y0, -d], [w, y1, -d], [0, y1, d], role, { flag }); };
+    fold(0, 0.78, 0.16, 0.06, R.CARBON); fold(0.76, 1.38, 0.25, 0.09, R.HULL); fold(1.4, 1.72, 0.12, 0.08, R.SKIN); b.quad([-0.31, 0.7, 0], [-0.22, 0.7, 0], [-0.19, 1.3, 0], [-0.28, 1.3, 0], R.SKIN, { flag: 1 }); b.quad([0.22, 0.7, 0], [0.31, 0.7, 0], [0.28, 1.3, 0], [0.19, 1.3, 0], R.SKIN, { flag: 2 }); return b.build()[0].geometry;
   }
-  for (const sign of [-1, 1]) {
-    const x = sign * 0.105, foot = sign * 0.045;
-    b.tube([[x, 0.78, 0], [x, 0.4, foot + 0.06], [1.25*x, 0.07, foot]], 0.084, R.CARBON, 4);
-    b.box(1.25*x, 0, foot + 0.04, 0.14, 0.09, 0.25, R.HULL);
-    const arm = { flag: sign < 0 ? 1 : 2 };
-    b.tube([[sign*0.19, 1.24, 0], [sign*0.26, 1.01, 0.02]], 0.092, R.HULL, 4, arm);
-    b.tube([[sign*0.26, 1.03, 0.02], [sign*0.29, 0.92, 0.04], [sign*0.25, 0.72, 0.18]], 0.062, R.SKIN, 4, arm);
-    b.box(sign*0.25, 0.65, 0.18, 0.10, 0.12, 0.11, R.SKIN, arm);
+  const fine = grade === 0, sides = fine ? 8 : 5, ring = (y: number, w: number, d: number, z = 0): V3[] => Array.from({ length: sides }, (_, k) => { const a = (k / sides) * Math.PI * 2 + 0.2; return [Math.cos(a) * w, y, z + Math.sin(a) * d] as V3; });
+  for (const s of [-1, 1]) {
+    const x = s * 0.095, arm = { flag: s < 0 ? 1 : 2 };
+    if (fine) { b.loft([ring(0.06, 0.055, 0.06, 0.0), ring(0.42, 0.066, 0.075, 0.03), ring(0.5, 0.074, 0.08, 0.035), ring(0.86, 0.1, 0.11)].map((r) => r.map(([a, y, c]) => [a + x * (1.25 - y * 0.25), y, c] as V3)), () => R.CARBON); b.box(x * 1.25, 0, 0.05, 0.095, 0.085, 0.27, R.HULL); }
+    else b.box(x * 1.1, 0, 0.01, 0.14, 0.84, 0.16, R.CARBON);
+    b.tube([[s * 0.205, 1.35, 0], [s * 0.255, 1.18, 0.0], [s * 0.275, 1.05, 0.02]], fine ? 0.064 : 0.07, R.HULL, fine ? 6 : 4, arm); b.tube([[s * 0.272, 1.08, 0.02], [s * 0.285, 0.93, 0.05], [s * 0.262, 0.77, 0.14]], 0.043, R.SKIN, fine ? 6 : 3, arm);
+    if (fine) b.blob(s * 0.258, 0.725, 0.165, 0.045, 0.06, 0.05, R.SKIN, 6, 4, arm);
   }
-  b.loft([ [0.72,0.18], [1.26,0.235], [1.34,0.10] ].map(([y,w]) =>
-    [[-w,y,0.12],[w,y,0.12],[w,y,-0.12],[-w,y,-0.12]]), () => R.HULL);
-  b.box(0, 1.29, 0.01, 0.14, 0.14, 0.14, R.SKIN);
-  b.box(0, 1.39, 0.03, 0.215, 0.24, 0.21, R.SKIN);
-  b.box(0, 1.55, 0, 0.24, 0.12, 0.24, R.TYRE);
-  b.box(0, 1.44, -0.08, 0.235, 0.14, 0.09, R.TYRE);
-  b.box(0, 1.54, 0.14, 0.22, 0.045, 0.025, R.CARBON);
-  b.box(0, 1.61, 0, 0.26, 0.1, 0.27, R.HULL, {flag: 3});
-  b.box(0, 1.61, 0.16, 0.25, 0.025, 0.16, R.HULL, {flag: 3});
+  b.loft(fine ? [ring(0.8, 0.165, 0.115), ring(0.98, 0.16, 0.112), ring(1.2, 0.2, 0.13, 0.01), ring(1.36, 0.205, 0.115), ring(1.43, 0.11, 0.075)] : [ring(0.78, 0.17, 0.12), ring(1.32, 0.215, 0.125), ring(1.43, 0.1, 0.07)], () => R.HULL, {}, true, [null, R.HULL]);
+  if (fine) { b.box(0, 0.8, 0.0, 0.335, 0.05, 0.235, R.TYRE); b.tube([[0, 1.4, 0], [0, 1.52, 0.01]], 0.052, R.SKIN, 6); b.quad([-0.045, 1.02, 0.131], [0.045, 1.02, 0.131], [0.045, 1.14, 0.142], [-0.045, 1.14, 0.142], R.PAINT); } // belt, neck and a pass on a lanyard
+  const [seg, rows] = fine ? [10, 7] : [6, 4]; b.blob(0, 1.615, 0.012, 0.088, 0.122, 0.102, R.SKIN, seg, rows); if (fine) { b.box(0, 1.59, 0.108, 0.026, 0.045, 0.03, R.SKIN); b.quad([-0.078, 1.605, 0.096], [0.078, 1.605, 0.096], [0.078, 1.65, 0.093], [-0.078, 1.65, 0.093], R.TYRE); }
+  b.blob(0, 1.662, -0.018, 0.1, 0.098, 0.108, R.TYRE, seg, rows); b.blob(0, 1.52, -0.075, 0.092, 0.17, 0.052, R.TYRE, 6, 4, { flag: 4 });
+  b.blob(0, 1.672, -0.004, 0.109, 0.1, 0.118, R.HULL, seg, rows, { flag: 3 }); b.box(0, 1.685, 0.14, 0.17, 0.016, 0.13, R.HULL, { flag: 3 });
+  b.tube([[0.262, 0.86, 0.16], [0.262, 0.2, 0.2]], 0.01, R.LIGHTMETAL, 3, { flag: 5 }); b.quad([0.262, 0.2, 0.2], [0.262, 0.52, 0.18], [0.72, 0.5, 0.2], [0.72, 0.18, 0.22], R.HULL, { flag: 5 });
   return b.build()[0].geometry;
 }
 
@@ -49,7 +40,7 @@ export function frontage(g: Builder, width: number, height: number, seed: number
     const size = Math.min(span, 7.5);
     g.box(0,y,0.43,size,0.17,1.02,R.CONCRETE);
     g.box(0,y+1,0.91,size,0.066,0.08,R.METAL);
-    for (let i=0; i<=6; i++) g.box(size*(i/6-0.5),y+0.16,0.91,0.055,0.85,0.055,R.METAL);
+    for (let i=0; i<=8; i++) g.box(size*(i/8-0.5),y+0.16,0.91,0.05,0.85,0.05,R.METAL,{noTop:true});
     if ((floor+seed*10)%3 < 1.4) {
       const x = size*0.25;
       g.box(x,y+0.17,0.7,1.35,0.36,0.39,R.ROOF2);

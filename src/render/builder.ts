@@ -2,7 +2,14 @@ import * as THREE from 'three/webgpu';
 export type V3 = [number, number, number];
 export type Opt = { layer?: string; role2?: number; seed?: number; flag?: number; ao?: number | number[]; uv?: [number, number][]; /** Two values from 0 to 1 per corner, in place of the second role and the seed. */ marks?: [number, number][] };
 
-class Chunk { pos: number[] = []; nrm: number[] = []; tag: number[] = []; uv: number[] = []; idx: number[] = []; }
+/** One material's shapes in one map square, in arrays that double when they fill up. */
+class Chunk {
+  pos = new Float32Array(768); nrm = new Int8Array(1024); tag = new Uint8Array(1024); uv = new Float32Array(512); idx = new Uint32Array(512); verts = 0; count = 0;
+  room() {
+    if ((this.verts + 4) * 4 > this.nrm.length) { const n = this.nrm.length * 2, up = <T extends Float32Array | Int8Array | Uint8Array>(a: T, b: T) => { b.set(a as never); return b; }; this.pos = up(this.pos, new Float32Array((n / 4) * 3)); this.nrm = up(this.nrm, new Int8Array(n)); this.tag = up(this.tag, new Uint8Array(n)); this.uv = up(this.uv, new Float32Array(n / 2)); }
+    if (this.count + 6 > this.idx.length) { const b = new Uint32Array(this.idx.length * 2); b.set(this.idx); this.idx = b; }
+  }
+}
 
 /**
  * Collects shapes and files them by material layer and by map square, so the renderer can skip what the camera
@@ -18,14 +25,20 @@ export class Builder {
 
   private emit(ps: V3[], ns: V3[], role: number, o: Opt) {
     if (this.dirty) { this.n3.getNormalMatrix(this.m); this.dirty = false; }
-    const w = ps.map((p) => this.v.set(...p).applyMatrix4(this.m).toArray() as V3); let key = o.layer ?? 'plain';
-    if (this.cell !== Infinity) { let cx = 0, cz = 0; for (const p of w) { cx += p[0] / w.length; cz += p[2] / w.length; } key += `|${Math.floor(cx / this.cell)}|${Math.floor(cz / this.cell)}`; }
-    let c = this.chunks.get(key); if (!c) this.chunks.set(key, (c = new Chunk())); const base = c.pos.length / 3;
-    w.forEach((p, i) => { c.pos.push(p[0], p[1], p[2]); this.v.set(...ns[i]).applyMatrix3(this.n3).normalize(); c.nrm.push(this.v.x * 127, this.v.y * 127, this.v.z * 127, (Array.isArray(o.ao) ? o.ao[i] : o.ao ?? 1) * 127);
-      const k = o.marks?.[i]; c.tag.push(role, k ? Math.round(k[0] * 255) : o.role2 ?? role, k ? Math.round(k[1] * 255) : Math.floor(((o.seed ?? 0) % 1) * 255), o.flag ?? 0); const uv = o.uv?.[i] ?? [0, 0]; c.uv.push(uv[0], uv[1]); });
-    if (w.length === 3) c.idx.push(base, base + 1, base + 2); else c.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    const m = this.m.elements, q = this.n3.elements, w = this.world, n = ps.length, layer = o.layer ?? 'plain'; let cx = 0, cz = 0;
+    for (let i = 0; i < n; i++) { const p = ps[i], x = p[0], y = p[1], z = p[2]; cx += w[i * 3] = m[0] * x + m[4] * y + m[8] * z + m[12]; w[i * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]; cz += w[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]; }
+    const at = this.cell === Infinity ? 0 : (Math.floor(cx / n / this.cell) + 5000) * 10000 + Math.floor(cz / n / this.cell) + 5000;
+    if (layer !== this.lastLayer || at !== this.lastAt) { const key = `${layer}|${at}`; let c = this.chunks.get(key); if (!c) this.chunks.set(key, (c = new Chunk())); this.last = c; this.lastLayer = layer; this.lastAt = at; }
+    const c = this.last!; c.room(); const base = c.verts, ao = o.ao ?? 1, seed = Math.floor(((o.seed ?? 0) % 1) * 255), role2 = o.role2 ?? role, flag = o.flag ?? 0;
+    for (let i = 0; i < n; i++) {
+      const v = base + i, a = v * 3, b = v * 4, N = ns[i], x = q[0] * N[0] + q[3] * N[1] + q[6] * N[2], y = q[1] * N[0] + q[4] * N[1] + q[7] * N[2], z = q[2] * N[0] + q[5] * N[1] + q[8] * N[2], l = 127 / (Math.sqrt(x * x + y * y + z * z) || 1), k = o.marks?.[i], uv = o.uv?.[i];
+      c.pos[a] = w[i * 3]; c.pos[a + 1] = w[i * 3 + 1]; c.pos[a + 2] = w[i * 3 + 2]; c.nrm[b] = x * l; c.nrm[b + 1] = y * l; c.nrm[b + 2] = z * l; c.nrm[b + 3] = (typeof ao === 'number' ? ao : ao[i]) * 127;
+      c.tag[b] = role; c.tag[b + 1] = k ? Math.round(k[0] * 255) : role2; c.tag[b + 2] = k ? Math.round(k[1] * 255) : seed; c.tag[b + 3] = flag; if (uv) { c.uv[v * 2] = uv[0]; c.uv[v * 2 + 1] = uv[1]; }
+    }
+    c.verts += n; let e = c.count; c.idx[e++] = base; c.idx[e++] = base + 1; c.idx[e++] = base + 2; if (n > 3) { c.idx[e++] = base; c.idx[e++] = base + 2; c.idx[e++] = base + 3; } c.count = e;
   }
-  private flat(a: V3, b: V3, c: V3): V3 { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; return [n[0] / l, n[1] / l, n[2] / l]; }
+  private world = new Float64Array(12); private last: Chunk | null = null; private lastLayer = ''; private lastAt = -1;
+  private flat(a: V3, b: V3, c: V3): V3 { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1; return [n[0] / l, n[1] / l, n[2] / l]; }
   tri(a: V3, b: V3, c: V3, role: number, o: Opt = {}, ns?: V3[]) { const n = this.flat(a, b, c); this.emit([a, b, c], ns ?? [n, n, n], role, o); }
   quad(a: V3, b: V3, c: V3, d: V3, role: number, o: Opt = {}, ns?: V3[]) { let n = this.flat(a, b, c); if (n[0] === 0 && n[1] === 0 && n[2] === 0) n = this.flat(a, c, d); this.emit([a, b, c, d], ns ?? [n, n, n, n], role, o); }
 
@@ -54,8 +67,20 @@ export class Builder {
   blob(x: number, y: number, z: number, rx: number, ry: number, rz: number, role: number, seg = 10, rows = 6, o: Opt = {}) {
     this.at(x, y, z); this.push(new THREE.Matrix4().makeScale(rx, ry, rz)); this.lathe(Array.from({ length: rows + 1 }, (_, i) => { const a = -Math.PI / 2 + (i / rows) * Math.PI; return [Math.max(1e-4, Math.cos(a)), Math.sin(a)] as [number, number]; }), () => role, seg, o); this.pop(); this.pop();
   }
+  /** Map squares, `size` metres wide, where something already stands taller than half a metre. Loose layers such as leaves and flags do not count. */
+  footprint(size: number, ground: (x: number, y: number) => number, skip: string[]) {
+    const out = new Set<number>(), level = new Map<number, number>(), key = (x: number, z: number) => (Math.floor(x / size) + 4000) * 8000 + Math.floor(z / size) + 4000;
+    for (const [name, c] of this.chunks) { if (skip.includes(name.split('|')[0])) continue; const p = c.pos;
+      for (let q = 0; q < c.count; q += 3) { const a = c.idx[q] * 3, b = c.idx[q + 1] * 3, d = c.idx[q + 2] * 3, x = (p[a] + p[b] + p[d]) / 3, z = (p[a + 2] + p[b + 2] + p[d + 2]) / 3, k = key(x, z); let g = level.get(k); if (g === undefined) level.set(k, (g = ground(x, -z)));
+        if (Math.max(p[a + 1], p[b + 1], p[d + 1]) < g + 0.6) continue;
+        const n = Math.min(60, Math.max(1, Math.ceil(Math.max(Math.hypot(p[a] - p[b], p[a + 2] - p[b + 2]), Math.hypot(p[b] - p[d], p[b + 2] - p[d + 2]), Math.hypot(p[a] - p[d], p[a + 2] - p[d + 2])) / size)));
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const s = i / n, t = j / n, w = 1 - s - t; out.add(key(p[a] * w + p[b] * s + p[d] * t, p[a + 2] * w + p[b + 2] * s + p[d + 2] * t)); } } }
+    return (x: number, y: number) => out.has(key(x, -y));
+  }
   build(): { layer: string; geometry: THREE.BufferGeometry }[] {
-    return [...this.chunks].map(([key, c]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.pos, 3)); g.setAttribute('nrm', new THREE.Int8BufferAttribute(c.nrm, 4, true)); g.setAttribute('tag', new THREE.Uint8BufferAttribute(c.tag, 4, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(c.uv, 2));
-      g.setIndex(c.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(c.idx, 1) : new THREE.Uint16BufferAttribute(c.idx, 1)); g.computeBoundingSphere(); return { layer: key.split('|')[0], geometry: g }; });
+    return [...this.chunks].map(([key, c]) => {
+      const g = new THREE.BufferGeometry(), n = c.verts; g.setAttribute('position', new THREE.BufferAttribute(c.pos.slice(0, n * 3), 3)); g.setAttribute('nrm', new THREE.BufferAttribute(c.nrm.slice(0, n * 4), 4, true)); g.setAttribute('tag', new THREE.BufferAttribute(c.tag.slice(0, n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(c.uv.slice(0, n * 2), 2));
+      g.setIndex(new THREE.BufferAttribute(n > 65535 ? c.idx.slice(0, c.count) : new Uint16Array(c.idx.subarray(0, c.count)), 1)); g.computeBoundingSphere(); return { layer: key.split('|')[0], geometry: g };
+    });
   }
 }

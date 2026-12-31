@@ -246,7 +246,7 @@ function effects(c: Car, base: number, player: boolean) {
     debt[base + i] += STEP * (hard > 0.25 ? 10 + 26 * hard : 0); if (debt[base + i] > 1) { debt[base + i] = 0; fx.smoke(x, h, -y, wx, -wy, hard, time); }
     if (c.contact[i].kind === Ground.Apron && c.speed > 9) { debt[base + i] += STEP * 7; if (debt[base + i] > 1) { debt[base + i] = 0; fx.dust(x, h, -y, wx, -wy, time); } }
   }
-  if (c.hit.floor > 0.1 && Math.random() < 0.5) fx.sparks(P.x - ch * 1.2, P.h, -(P.y - sh * 1.2), wx, -wy, 2, time);
+  if (c.hit.floor > 0.16 && Math.random() < 0.4) fx.sparks(P.x - ch * 1.2, P.h, -(P.y - sh * 1.2), wx, -wy, 1, time);
   const impact = Math.max(c.hit.wall, c.hit.bump);
   if (impact > 0.65) {
     fx.sparks(c.hit.x, P.h + 0.22, -c.hit.y, wx, -wy, Math.min(24, 2 + Math.round(impact * 1.6)), time);
