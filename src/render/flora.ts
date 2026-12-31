@@ -33,8 +33,11 @@ export function stonePine(g: Builder, r: Rand, x: number, y: number, z: number, 
   canopy(g, r, 'needle', h * 0.03, h * 0.86, 0, h * 0.42, h * 0.13, 15, h * 0.15); g.pop();
 }
 export function cypressTree(g: Builder, r: Rand, x: number, y: number, z: number, h = 9) {
-  g.at(x, y, z, r() * 6.28); g.lathe([[0.01, 0], [h * 0.066, h * 0.1], [h * 0.076, h * 0.36], [h * 0.056, h * 0.68], [0.01, h * 0.98]], () => R.TREE, 7, { ao: 0.55 });
-  for (let k = 0; k < 24; k++) { const t = (k + 0.4) / 24, a = k * 2.4, w = h * 0.086 * Math.sin(Math.PI * Math.min(1, t * 0.72 + 0.2)) ** 0.7, s = h * 0.07, c = Math.cos(a), e = Math.sin(a), y0 = t * h * 0.94, n = unit([c, 0.25, e]), at = (u: number, v: number): V3 => [c * w * 0.8 - e * u * s, y0 + v * s * 1.35, e * w * 0.8 + c * u * s]; g.quad(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), R.TREE, { layer: 'leaf', role2: R.TREE2, seed: r(), ao: [0.7, 0.7, 1, 1], uv: card('needle') }, [n, n, n, n]); } g.pop();
+  const wide = (t: number) => h * 0.082 * Math.min(1, 0.55 + t * 2.2) * Math.sqrt(Math.max(0, 1 - ((Math.max(t, 0.25) - 0.25) / 0.76) ** 2)), N = 64;
+  g.at(x, y, z, r() * 6.28); g.tube([[0, -0.2, 0], [0, h * 0.08, 0]], h * 0.02, R.TRUNK, 6); g.lathe([0.02, 0.1, 0.3, 0.55, 0.8, 0.95].map((t) => [wide(t) * 0.6 + 0.01, h * t] as [number, number]), () => R.TREE, 6, { ao: 0.3 });
+  // sprays pressed upright against the tree, overlapping like shingles so the core never shows
+  for (let k = 0; k < N; k++) { const t = (k + 0.5) / N, a = k * 2.39996 + r() * 0.5, w = wide(t), s = h * (0.062 - t * 0.022) * (0.85 + r() * 0.3), c = Math.cos(a), e = Math.sin(a), y0 = 0.05 * h + t * h * 0.9, n = unit([c, 0.3, e]), d = 0.72 + r() * 0.22, at = (u: number, v: number): V3 => [c * w * (d - v * 0.14) - e * u * s, y0 + v * s * 1.6, e * w * (d - v * 0.14) + c * u * s]; g.quad(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), R.TREE, { layer: 'leaf', role2: R.TREE, seed: r(), ao: [0.62, 0.62, 0.95, 0.95], uv: card('needle', k % 2 > 0) }, [n, n, n, n]); }
+  g.pop();
 }
 /** Date palm: a ringed trunk and arching fronds, the old ones hanging brown underneath. */
 export function palmTree(g: Builder, r: Rand, x: number, y: number, z: number, h = 8) {
@@ -47,13 +50,15 @@ export function palmTree(g: Builder, r: Rand, x: number, y: number, z: number, h
   }
 }
 /** A clipped hedge from one point to another. */
-export function hedge(g: Builder, r: Rand, a: V3, b: V3, h = 1.3) {
+export function hedge(g: Builder, r: Rand, a: V3, b: V3, h = 1.3) { const was = g.small; g.small = true;
   const L = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.max(1, Math.round(L / 1.5)), ry = Math.atan2(-(b[2] - a[2]), b[0] - a[0]), mid = (t: number): V3 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   for (let k = 0; k < n; k++) { const p = mid((k + 0.5) / n); g.at(p[0], p[1], p[2], ry); g.box(0, 0, 0, L / n + 0.02, h * 0.86, 0.7, R.TREE, { ao: 0.55, aoBase: 0.35 }); for (const s of [-1, 1]) { const nn = unit([0, 0.5, s]); g.quad([-0.85, 0.02, s * 0.38], [0.85, 0.02, s * 0.38], [0.85, h, s * 0.42], [-0.85, h, s * 0.42], R.TREE, { layer: 'leaf', role2: R.TREE2, seed: r(), ao: [0.5, 0.5, 1, 1], uv: card('broad', r() < 0.5) }, [nn, nn, nn, nn]); } g.quad([-0.85, h * 0.9, 0.42], [0.85, h * 0.9, 0.42], [0.85, h * 0.92, -0.42], [-0.85, h * 0.92, -0.42], R.TREE2, { layer: 'leaf', role2: R.TREE2, seed: r(), uv: card('broad') }); g.pop(); }
+  g.small = was;
 }
 /** Long grass, for the foot of fences and the edges of dunes. */
-export function tuft(g: Builder, r: Rand, x: number, y: number, z: number, h = 0.7) {
+export function tuft(g: Builder, r: Rand, x: number, y: number, z: number, h = 0.7) { const was = g.small; g.small = true;
   for (let k = 0; k < 2; k++) { const a = r() * 3.14 + k * 1.5, c = Math.cos(a) * h * 0.9, s = Math.sin(a) * h * 0.9, up: V3 = [0, 1, 0]; g.quad([x - c, y - 0.05, z - s], [x + c, y - 0.05, z + s], [x + c, y + h, z + s], [x - c, y + h, z - s], R.GRASS, { layer: 'leaf', role2: R.TREE2, seed: r(), ao: [0.55, 0.55, 1, 1], uv: card('grass', k > 0) }, [up, up, up, up]); }
+  g.small = was;
 }
 
 const bit = (i: number, j: number, s: number) => { const v = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };

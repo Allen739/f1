@@ -1,6 +1,5 @@
 import * as THREE from 'three/webgpu';
 
-export type Part = { layer: string; geometry: THREE.BufferGeometry };
 type Sector = { start: number; count: number; sphere: THREE.Sphere; near: number; seen: boolean };
 
 /** Join the map squares of one material into a single geometry, remembering which stretch of the index each square owns. */
@@ -29,6 +28,7 @@ export class Sectors extends THREE.Mesh {
   _matricesTexture = { id: 0, version: 0 }; _indirectTexture = { version: 0 }; _colorsTexture = null;
 
   readonly joined: ReturnType<typeof join>;
+  /** How far away, in metres, these are still worth drawing. */ reach = Infinity;
 
   constructor(joined: ReturnType<typeof join>, material: THREE.Material) {
     super(joined.geometry, material); this.joined = joined; const n = joined.sectors.length; this.list = joined.sectors.map((s) => ({ ...s })); this.frustumCulled = false;
@@ -38,9 +38,11 @@ export class Sectors extends THREE.Mesh {
 
   /** Choose what to draw. Returns how many stretches of the index that came to. */
   aim(frustum: THREE.Frustum, eye: THREE.Vector3) {
-    const o = this.order; o.length = 0; for (const s of this.list) if (frustum.intersectsSphere(s.sphere)) { s.near = s.sphere.center.distanceTo(eye) - s.sphere.radius; o.push(s); }
+    const o = this.order; o.length = 0; for (const s of this.list) if (frustum.intersectsSphere(s.sphere)) { s.near = s.sphere.center.distanceTo(eye) - s.sphere.radius; if (s.near < this.reach) o.push(s); }
     o.sort((a, b) => a.near - b.near); return this.issue();
   }
+  /** Draw only every `of`th square of what was chosen, starting at `k`: a big job shared out over several frames. */
+  share(k: number, of: number) { let n = 0; for (let i = k; i < this.order.length; i += of) { const s = this.order[i]; this._multiDrawStarts[n] = s.start * 4; this._multiDrawCounts[n++] = s.count; } this._multiDrawCount = this._mergedDrawCount = n; this.visible = n > 0; }
   /** Everything at once: used while shaders are being built. */
   all() { this.order = [...this.list]; return this.issue(); }
   private issue() { let n = 0; for (const s of this.order) { this._multiDrawStarts[n] = s.start * 4; this._multiDrawCounts[n++] = s.count; } this._multiDrawCount = this._mergedDrawCount = n; this.visible = n > 0; return n; }

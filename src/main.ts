@@ -165,7 +165,7 @@ function use(k: string, dir: number) {
   }
 }
 function stopCapture() { const was = capturing; capturing = null; input.capture = null; if (was) render(`bind:${was}`); }
-function setQuality(q: string) { settings.quality = q; dyn.scale = 1; stage.setQuality(QUALITY[q]); stage.resize(innerWidth, innerHeight, 1); }
+function setQuality(q: string) { settings.quality = q; dyn.scale = guess(); stage.setQuality(QUALITY[q]); stage.resize(innerWidth, innerHeight, dyn.scale); }
 
 /** Keys and buttons that work while driving. */
 function act(a: Action) {
@@ -217,8 +217,8 @@ async function load(id: string, then: () => void) {
   try {
     progress('Drawing the circuit', 0.02); await new Promise((r) => setTimeout(r, 30));
     if (hud) { quiet(); fx.dispose(); hud.destroy(); circuit = new Circuit(2, id); session = newSession(circuit); rig = new CameraRig(circuit); clock = new FixedClock(STEP); }
-    lastLights = 0; time = 0; dyn.scale = 1; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = dyn.worst = 0;
-    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); hud = new Hud(circuit, ui); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, 1);
+    lastLights = 0; time = 0; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = dyn.worst = 0;
+    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); hud = new Hud(circuit, ui); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, dyn.scale);
     session.practice(false); applySettings(); rig.update(stage.camera, session.player, session.player.pose, 0, 0, false); stage.setCars([view(session.player.pose, 0, 0)]); await stage.warm(progress);
     probeState.loadMs = performance.now() - t0; last = performance.now(); loading = false; ready = true; refreshProbe(probeParts()); then();
   } catch (e) { loading = false; ready = false; console.error(e); menu.fail(e instanceof Error ? e.message : String(e)); }
@@ -296,6 +296,8 @@ function mood(progress: number) {
 
 // ---- render scale follows the frame rate, so a busy laptop gets softer instead of slower
 const dyn = { scale: 1, sum: 0, n: 0, good: 0, wait: 0, fail: 0, ms: 16.7, worst: 0, on: !query.has('fixed') };
+/** Where to start before anything has been measured: full sharpness, or a little under it on a big screen. The last race's answer is kept for the next. */
+function guess() { return !dyn.on || innerWidth * innerHeight * devicePixelRatio ** 2 < 1.5e6 ? 1 : 0.85; }
 function adapt(ms: number) {
   if (ms > 200) return; dyn.sum += ms; dyn.n++; dyn.worst = Math.max(dyn.worst, ms); if (dyn.n < 30) return; const mean = dyn.sum / dyn.n; dyn.ms = mean; dyn.sum = dyn.n = 0; if (settings.meter) hud.meter(`${(1000 / mean).toFixed(0)} fps  ${mean.toFixed(1)} ms  worst ${dyn.worst.toFixed(0)}\n${stage.backend}  ${Math.round(stage.height * stage.quality.scale * dyn.scale)} lines\n${stage.renderer.info.render.drawCalls} draws  ${(stage.renderer.info.render.triangles / 1000).toFixed(0)}k triangles`); dyn.worst = 0; if (!dyn.on) return;
   if (mean > 17.8) { dyn.good = 0; if (dyn.scale > 0.56) { if (dyn.wait > 0) { dyn.fail = Math.min(6, dyn.fail + 1); } dyn.scale = Math.max(0.55, dyn.scale - (mean > 21 ? 0.12 : 0.06)); stage.resize(innerWidth, innerHeight, dyn.scale); } dyn.wait = 0; }
@@ -400,6 +402,6 @@ function heard(p: Pose) {
 const probeState = attachProbe(probeParts());
 await document.fonts.load("italic 900 100px Aftergrid", 'A7').catch(() => []); // boards and race numbers are drawn with it
 await load(circuit.venue.id, () => {
-  home(); addEventListener('resize', () => stage.resize(innerWidth, innerHeight, dyn.scale)); document.addEventListener('visibilitychange', () => { if (document.hidden && running) pause(); });
+  dyn.scale = guess(); stage.resize(innerWidth, innerHeight, dyn.scale); home(); addEventListener('resize', () => stage.resize(innerWidth, innerHeight, dyn.scale)); document.addEventListener('visibilitychange', () => { if (document.hidden && running) pause(); });
   const loop = (now: number) => { const ms = now - last; last = now; if (!probeState.manual) { frame(clamp(ms / 1000, 0, 0.1)); if (running) adapt(ms); probeState.tick(ms); } requestAnimationFrame(loop); }; requestAnimationFrame(loop);
 });

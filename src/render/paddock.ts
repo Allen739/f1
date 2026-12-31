@@ -20,7 +20,7 @@ export function grandstand(g: Builder, r: () => number, crowd: Crowd, lamps: Lam
   g.at(o.x, o.y, o.z, o.ry);
   // front wall with boards and a rail
   g.box(0, -0.8, 0.12, L, base + 0.75, 0.24, R.HULL, { aoBase: 0.7 }); for (let k = 0, x = -L / 2; x < L / 2 - 1; k++, x += bay) { const [id, role, ink] = SIGNS[(k + (o.sign ?? 0)) % SIGNS.length]; board(g, x + 0.08, x + bay - 0.08, 0.25, base - 0.12, -0.012, id, role, ink); }
-  g.box(0, base + 0.92, 0.1, L, 0.05, 0.05, R.LIGHTMETAL); for (let x = -L / 2; x <= L / 2 + 0.01; x += bay / 4) g.box(x, base - 0.05, 0.1, 0.04, 0.98, 0.04, R.LIGHTMETAL);
+  g.fine(() => { g.box(0, base + 0.92, 0.1, L, 0.05, 0.05, R.LIGHTMETAL); for (let x = -L / 2; x <= L / 2 + 0.01; x += bay / 4) g.box(x, base - 0.05, 0.1, 0.04, 0.98, 0.04, R.LIGHTMETAL); });
   for (let k = 0; k < rows; k++) {
     const z = 0.7 + k * depth, y = base + k * rise, seat = Math.floor((k + 1) / 4) % 2 ? seatB : seatA; g.box(0, -0.8, z + depth / 2, L, y + 0.8, depth, R.CONCRETE, { ao: 0.78, aoBase: 0.4 });
     for (let b = 0; b < Math.round(L / bay); b++) { const x0 = -L / 2 + b * bay + 0.62, x1 = x0 + bay - 1.24; g.box((x0 + x1) / 2, y, z + 0.52, x1 - x0, 0.3, 0.36, seat, { ao: 0.85 }); g.box((x0 + x1) / 2, y + 0.28, z + 0.72, x1 - x0, 0.36, 0.07, seat); for (let x = x0 + 0.26; x < x1 - 0.1; x += 0.6) if (r() < 0.87) { const p = F.at(x + r() * 0.1, y + (r() < 0.3 ? 0.02 : -0.2), z + 0.36 + r() * 0.12); crowd(p[0], p[1], p[2], -F.out[0], -F.out[1], false, 0.4); } }
@@ -48,6 +48,7 @@ export function pitBuilding(g: Builder, r: () => number, crowd: Crowd, lamps: La
     const x = -L / 2 + (k + 0.5) * W, team = R.CAR0 + (k % 8) * 3, ink = team + 1; // each garage wears its team's colours
     g.quad([x + 3.3, 0.05, D * 0.62], [x - 3.3, 0.05, D * 0.62], [x - 3.3, 3.5, D * 0.62], [x + 3.3, 3.5, D * 0.62], R.HULL, { ao: 0.7 }); g.quad([x + 3.3, 1.9, D * 0.615], [x - 3.3, 1.9, D * 0.615], [x - 3.3, 2.9, D * 0.615], [x + 3.3, 2.9, D * 0.615], team, { layer: 'sign', role2: ink, uv: signUV(8 + (k % 8)) });
     for (const s of [-1, 1]) g.quad([x + s * 3.3, 0.05, 0.1], [x + s * 3.3, 0.05, D * 0.62], [x + s * 3.3, 3.5, D * 0.62], [x + s * 3.3, 3.5, 0.1], R.HULL, { ao: [1, 0.7, 0.7, 1] }); g.quad([x - 3.3, 3.5, 0.1], [x + 3.3, 3.5, 0.1], [x + 3.3, 3.5, D * 0.62], [x - 3.3, 3.5, D * 0.62], R.LIGHTMETAL, { ao: 0.6 });
+    g.small = true;
     for (const q of [-1.5, 1.5]) g.quad([x + q - 0.12, 3.48, 0.6], [x + q + 0.12, 3.48, 0.6], [x + q + 0.12, 3.48, D * 0.56], [x + q - 0.12, 3.48, D * 0.56], R.LAMP, glow);
     g.quad([x - 3.3, 0.07, 0.1], [x + 3.3, 0.07, 0.1], [x + 3.3, 0.07, D * 0.62], [x - 3.3, 0.07, D * 0.62], R.LIGHTMETAL, { ao: [1, 1, 0.75, 0.75] });
     for (const s of [-1, 1]) { g.box(x + s * 2.7, 0.07, D * 0.5, 0.9, 1.15, 2.2, team, { ao: 0.85 }); g.box(x + s * 2.7, 1.22, D * 0.5, 0.95, 0.06, 2.3, R.CARBON); g.box(x + s * 2.95, 1.7, D * 0.42, 0.08, 0.6, 1.0, R.GLASS); } // tool chests and screens
@@ -55,6 +56,7 @@ export function pitBuilding(g: Builder, r: () => number, crowd: Crowd, lamps: La
     g.box(x - W / 2, 0, 0, 0.9, G, 0.5, R.CARBON); g.box(x, 3.5, 0.05, W - 0.9, 0.62, 0.34, team); board(g, x - 2.9, x + 2.9, 3.54, 4.08, -0.14, [5, 4, 6, 1, 2, 3, 7, 0][k % 8], team, ink);
     const p = F.at(x, 3.2, -1); lamps.push({ x: p[0], y: p[1], z: p[2], colour: FLOOD, power: 0.7, reach: 5, height: 3.2 });
     for (let q = 0; q < 4; q++) { const e = F.at(x - 2.4 + q * 1.5 + r() * 0.5, 0.06, 0.9 + r() * 4); crowd(e[0], e[1], e[2], -F.out[0], -F.out[1], false, 1.6, team); }
+    g.small = false;
     // glass floor above: mullions, blinds, a balcony with guests
     g.box(x, G + 0.5, 1.7, W - 0.12, U - 0.9, 0.12, R.GLASS); for (let q = 0; q < 4; q++) g.box(x - W / 2 + q * (W / 4), G + 0.4, 1.58, 0.08, U - 0.6, 0.14, R.LIGHTMETAL); g.box(x, G + 2.8, 1.56, W, 0.07, 0.12, R.LIGHTMETAL); if (k % 3 !== 1) g.box(x + 0.4, G + 0.8, 1.9, W * 0.55, 1.2, 0.05, R.LAMP, glow);
     for (let q = 0; q < 6; q++) if (r() < 0.75) { const e = F.at(x - 3.2 + q * 1.15 + r() * 0.4, G + 0.38, 0.42 + r() * 0.5); crowd(e[0], e[1], e[2], -F.out[0], -F.out[1], false, 0.7); }

@@ -4,7 +4,7 @@ import type { Circuit } from '../track/circuit.ts';
 import { START_X } from '../track/circuit.ts';
 import { cypressTree, hedge, hills, palmTree, planting, stonePine, tree, tuft } from './flora.ts';
 import { frontage } from './grandstand.ts';
-import { Builder, type V3 } from './builder.ts';
+import { Builder, type Part, type V3 } from './builder.ts';
 import { LETTER_ROWS } from './lettering.ts';
 import { FLAG, ROLE as R } from './roles.ts';
 import { airship, weekend } from './paddock.ts';
@@ -13,7 +13,7 @@ import { layTrack, signUV, type Lamp } from './trackside.ts';
 
 /** One spectator. They are drawn as instances and animated on the graphics card. */
 export type Fan = { x: number; y: number; z: number; turn: number; shirt: number; skin: number; tall: number; wave: boolean };
-export type City = { near: { layer: string; geometry: THREE.BufferGeometry }[]; far: { layer: string; geometry: THREE.BufferGeometry }[]; fans: Fan[]; /** Everything that shines after dark. */ lights: Lamp[] };
+export type City = { near: Part[]; far: Part[]; fans: Fan[]; /** Everything that shines after dark. */ lights: Lamp[] };
 /** Braking boards use the left quarter of their row so the digits keep their natural proportions on a 2:1 panel. */
 const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
@@ -226,7 +226,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       const side = Math.abs(dx) > Math.abs(dz);
       const face = side ? Math.sign(dx) * Math.PI/2 : dz > 0 ? 0 : Math.PI;
       g.at(0,0,0,face); g.at(0,0,(side ? w : d)/2);
-      frontage(g, side ? d : w, tall, seed);
+      g.fine(() => frontage(g, side ? d : w, tall, seed));
       g.pop(); g.pop();
       if (seed > 0.65) {
         g.box(-w*0.23,tall,0,0.09,5.7,0.09,R.METAL);
@@ -239,6 +239,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       if (alongX) { g.quad([-X, T - 0.1, Z], [X, T - 0.1, Z], [X, T + k, 0], [-X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); g.quad([X, T - 0.1, -Z], [-X, T - 0.1, -Z], [-X, T + k, 0], [X, T + k, 0], roof, { ao: [0.85, 0.85, 1, 1] }); for (const s of [1, -1]) g.tri([s * w / 2, T - 0.1, d / 2], [s * w / 2, T - 0.1, -d / 2], [s * w / 2, T + k - 0.1, 0], wall); }
       else { g.quad([X, T - 0.1, Z], [X, T - 0.1, -Z], [0, T + k, -Z], [0, T + k, Z], roof, { ao: [0.85, 0.85, 1, 1] }); g.quad([-X, T - 0.1, -Z], [-X, T - 0.1, Z], [0, T + k, Z], [0, T + k, -Z], roof, { ao: [0.85, 0.85, 1, 1] }); for (const s of [1, -1]) g.tri([-w / 2, T - 0.1, s * d / 2], [w / 2, T - 0.1, s * d / 2], [0, T + k - 0.1, s * d / 2], wall); }
       if (seed * 13 % 1 < 0.6) g.box(w * 0.22, T, d * 0.16, 0.9, k + 0.9, 0.9, wall, { top: R.ROOF2 });
+      g.small = false;
       // chimney stack with a dark flue cap
       if (seed * 41 % 1 < 0.86) {
         const cx = (seed * 71 % 1 - 0.5) * w * 0.46, cz = (seed * 29 % 1 - 0.5) * d * 0.3, ch = k * 0.62 + 1.6, topY = T + k * 0.42 + ch;
@@ -246,6 +247,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
         g.box(cx, topY, cz, 0.94, 0.17, 0.94, R.ROOF2);
         g.box(cx, topY + 0.17, cz, 0.34, 0.32, 0.34, R.CARBON);
       }
+      g.small = true;
       // dormer window rising out of the street-facing slope
       if (alongX && seed * 19 % 1 < 0.55) {
         const dx = (seed * 53 % 1 - 0.5) * w * 0.42, dz = d * 0.28, dy = T + k * 0.3;
@@ -256,6 +258,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       }
     } else {
       g.box(0, T, 0, w + 0.5, 0.5, d + 0.5, R.LIGHTMETAL, { top: R.LIGHTMETAL }); g.box(w * 0.15, T + 0.5, 0, w * 0.35, 1.9, d * 0.4, wall);
+      g.small = true;
       // rooftop water tank, plant and solar water heater
       if (seed * 67 % 1 < 0.78) {
         const tx = -w * 0.26, tz = -d * 0.2;
@@ -272,7 +275,7 @@ g.quad([X, a, -Y], [X + step, b, -Y], [X + step, c, -Y - step], [X, d, -Y - step
       }
       if (seed * 31 % 1 < 0.4) { g.box(-w * 0.3, T + 0.5, d * 0.26, 1.1, 0.55, 1.1, R.TREE, { top: R.TREE2 }); g.blob(-w * 0.3, T + 1.15, d * 0.26, 0.66, 0.48, 0.66, R.TREE, 7, 4); }
     }
-    g.pop();
+    g.small = false; g.pop();
   }
   const lots: [number, number, number][] = []; // where houses stand, so trees can keep off them
   // Leave the easternmost lot open where Harbour Gate runs beside the waterfront.

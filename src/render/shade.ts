@@ -74,15 +74,15 @@ export function makeLight(maps: Maps) {
   /** Mip level for a texture laid on the world at `scale` tiles a metre, seen from `dist`. Worked out rather than measured, so it is safe inside branches and across edges. */
   const lod = (dist: N, scale: number, size = 512) => T.log2(dist.mul(look.sharp).mul(size * scale).add(0.0001));
 
-  const tap = (map: THREE.DepthTexture, uv: N, z: N) => texture(map, uv).compare(z);
+  const sunNode = texture(maps.shadow) as N, carNode = texture(maps.car) as N, tap = (map: N, uv: N, z: N) => map.sample(uv).compare(z);
   /** Four soft taps for the scenery's shadow and, near the action, two for the cars'. Both maps share one light, so one position serves both. */
   const sunlight = (sh: N, cars = true, z0 = 0.0009) => {
     const e = abs(sh.xy.sub(0.5)), o = look.texel, z = sh.z.sub(z0), q = vec2(o.mul(0.95), o.mul(-0.35)), q2 = vec2(o.mul(0.35), o.mul(0.95));
-    const a = tap(maps.shadow, sh.xy.sub(q), z).add(tap(maps.shadow, sh.xy.add(q), z)).add(tap(maps.shadow, sh.xy.sub(q2), z)).add(tap(maps.shadow, sh.xy.add(q2), z)).mul(0.25);
+    const a = tap(sunNode, sh.xy.sub(q), z).add(tap(sunNode, sh.xy.add(q), z)).add(tap(sunNode, sh.xy.sub(q2), z)).add(tap(sunNode, sh.xy.add(q2), z)).mul(0.25);
     const wide = select(max(e.x, e.y).greaterThan(0.495), float(1), a);
     if (!cars) return wide;
     const c = sh.xy.mul(look.carFit.x).add(look.carFit.yz), f = abs(c.sub(0.5)), w = look.carTexel.mul(0.9), y = sh.z.mul(look.carFitZ.x).add(look.carFitZ.y).sub(0.0016), k = vec2(w, w.mul(-0.4));
-    const b = tap(maps.car, c.sub(k), y).add(tap(maps.car, c.add(k), y)).mul(0.5);
+    const b = tap(carNode, c.sub(k), y).add(tap(carNode, c.add(k), y)).mul(0.5);
     return min(wide, select(max(f.x, f.y).greaterThan(0.49), float(1), b));
   };
 
@@ -93,8 +93,8 @@ export function makeLight(maps: Maps) {
     return out;
   };
   /** Sun, open sky, light bounced off the ground, and lamps: multiplied by a surface's own colour. */
-  const lightAt = (w: N, n: N, sh: N, ao: N) => {
-    const down = n.y.mul(0.5).add(0.5), direct = max(dot(n, look.sun), 0).mul(sh), lamps = lampsAt(w);
+  const lightAt = (w: N, n: N, sh: N, ao: N, lamps: N = lampsAt(w)) => {
+    const down = n.y.mul(0.5).add(0.5), direct = max(dot(n, look.sun), 0).mul(sh);
     const amb = mix(look.gndAmb, look.skyAmb, down).mul(ao);
     return look.sunCol.mul(direct).mul(look.sunOn).add(amb).add(lamps.mul(direct.mul(0.72).add(down.mul(0.42).add(0.1).mul(ao))));
   };
@@ -127,5 +127,7 @@ export function makeLight(maps: Maps) {
     If(look.lamp.greaterThan(0.01), () => { floorCol.addAssign(lampsAt(w).mul(0.09)); const q = w.xz.add(R.xz.div(max(R.y, 0.1)).mul(11)), h = texture(maps.heads, q.sub(look.mapO).mul(look.mapS)).level(0).xyz; c.addAssign(h.mul(h).mul(look.lamp).mul(smoothstep(0.06, 0.25, R.y)).mul(9)); });
     return mix(floorCol, c, smoothstep(-0.05, 0.015, R.y));
   };
-  return { maps, grit, lod, sunlight, lampsAt, lightAt, fogTint, air, skyAt, mirrorAt };
+  /** Read the scenery's shadows from another map from now on. */
+  const useShadow = (map: THREE.DepthTexture) => { sunNode.value = map; };
+  return { maps, useShadow, grit, lod, sunlight, lampsAt, lightAt, fogTint, air, skyAt, mirrorAt };
 }

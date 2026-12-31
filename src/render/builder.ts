@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 export type V3 = [number, number, number];
 export type Opt = { layer?: string; role2?: number; seed?: number; flag?: number; ao?: number | number[]; uv?: [number, number][]; /** Two values from 0 to 1 per corner, in place of the second role and the seed. */ marks?: [number, number][] };
 
+/** A material layer's shapes in one map square. */
+export type Part = { layer: string; fine: boolean; geometry: THREE.BufferGeometry };
 /** One material's shapes in one map square, in arrays that double when they fill up. */
 class Chunk {
   pos = new Float32Array(768); nrm = new Int8Array(1024); tag = new Uint8Array(1024); uv = new Float32Array(512); idx = new Uint32Array(512); verts = 0; count = 0;
@@ -18,6 +20,7 @@ class Chunk {
 export class Builder {
   private chunks = new Map<string, Chunk>(); private m = new THREE.Matrix4(); private stack: THREE.Matrix4[] = []; private v = new THREE.Vector3(); private n3 = new THREE.Matrix3(); private dirty = true;
   readonly cell: number;
+  /** While true, shapes are filed as fine detail: too small to see from afar, so they are only drawn nearby. */ small = false;
   constructor(cell = Infinity) { this.cell = cell; }
   push(m: THREE.Matrix4) { this.stack.push(this.m.clone()); this.m.multiply(m); this.dirty = true; return this; }
   pop() { this.m = this.stack.pop()!; this.dirty = true; return this; }
@@ -25,7 +28,7 @@ export class Builder {
 
   private emit(ps: V3[], ns: V3[], role: number, o: Opt) {
     if (this.dirty) { this.n3.getNormalMatrix(this.m); this.dirty = false; }
-    const m = this.m.elements, q = this.n3.elements, w = this.world, n = ps.length, layer = o.layer ?? 'plain'; let cx = 0, cz = 0;
+    const m = this.m.elements, q = this.n3.elements, w = this.world, n = ps.length, layer = this.small ? (o.layer ?? 'plain') + '~' : o.layer ?? 'plain'; let cx = 0, cz = 0;
     for (let i = 0; i < n; i++) { const p = ps[i], x = p[0], y = p[1], z = p[2]; cx += w[i * 3] = m[0] * x + m[4] * y + m[8] * z + m[12]; w[i * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]; cz += w[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]; }
     const at = this.cell === Infinity ? 0 : (Math.floor(cx / n / this.cell) + 5000) * 10000 + Math.floor(cz / n / this.cell) + 5000;
     if (layer !== this.lastLayer || at !== this.lastAt) { const key = `${layer}|${at}`; let c = this.chunks.get(key); if (!c) this.chunks.set(key, (c = new Chunk())); this.last = c; this.lastLayer = layer; this.lastAt = at; }
@@ -70,17 +73,19 @@ export class Builder {
   /** Map squares, `size` metres wide, where something already stands taller than half a metre. Loose layers such as leaves and flags do not count. */
   footprint(size: number, ground: (x: number, y: number) => number, skip: string[]) {
     const out = new Set<number>(), level = new Map<number, number>(), key = (x: number, z: number) => (Math.floor(x / size) + 4000) * 8000 + Math.floor(z / size) + 4000;
-    for (const [name, c] of this.chunks) { if (skip.includes(name.split('|')[0])) continue; const p = c.pos;
+    for (const [name, c] of this.chunks) { if (skip.includes(name.split('|')[0].replace('~', ''))) continue; const p = c.pos;
       for (let q = 0; q < c.count; q += 3) { const a = c.idx[q] * 3, b = c.idx[q + 1] * 3, d = c.idx[q + 2] * 3, x = (p[a] + p[b] + p[d]) / 3, z = (p[a + 2] + p[b + 2] + p[d + 2]) / 3, k = key(x, z); let g = level.get(k); if (g === undefined) level.set(k, (g = ground(x, -z)));
         if (Math.max(p[a + 1], p[b + 1], p[d + 1]) < g + 0.6) continue;
         const n = Math.min(60, Math.max(1, Math.ceil(Math.max(Math.hypot(p[a] - p[b], p[a + 2] - p[b + 2]), Math.hypot(p[b] - p[d], p[b + 2] - p[d + 2]), Math.hypot(p[a] - p[d], p[a + 2] - p[d + 2])) / size)));
         for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const s = i / n, t = j / n, w = 1 - s - t; out.add(key(p[a] * w + p[b] * s + p[d] * t, p[a + 2] * w + p[b + 2] * s + p[d + 2] * t)); } } }
     return (x: number, y: number) => out.has(key(x, -y));
   }
-  build(): { layer: string; geometry: THREE.BufferGeometry }[] {
+  /** Draw `what` as fine detail. */
+  fine(what: () => void) { const was = this.small; this.small = true; what(); this.small = was; }
+  build(): Part[] {
     return [...this.chunks].map(([key, c]) => {
       const g = new THREE.BufferGeometry(), n = c.verts; g.setAttribute('position', new THREE.BufferAttribute(c.pos.slice(0, n * 3), 3)); g.setAttribute('nrm', new THREE.BufferAttribute(c.nrm.slice(0, n * 4), 4, true)); g.setAttribute('tag', new THREE.BufferAttribute(c.tag.slice(0, n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(c.uv.slice(0, n * 2), 2));
-      g.setIndex(new THREE.BufferAttribute(n > 65535 ? c.idx.slice(0, c.count) : new Uint16Array(c.idx.subarray(0, c.count)), 1)); g.computeBoundingSphere(); return { layer: key.split('|')[0], geometry: g };
+      g.setIndex(new THREE.BufferAttribute(n > 65535 ? c.idx.slice(0, c.count) : new Uint16Array(c.idx.subarray(0, c.count)), 1)); g.computeBoundingSphere(); const [name] = key.split('|'), fine = name.endsWith('~'); return { layer: fine ? name.slice(0, -1) : name, fine, geometry: g };
     });
   }
 }

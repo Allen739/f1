@@ -195,7 +195,7 @@ export function buildStadium(circuit: Circuit): City {
     // club megastore facing the south plaza
     g.at(cx + 92, BASE, -(cy - 122), Math.PI);
     g.box(0, 0, 0, 28, 8.2, 12, R.WALL3, { layer: 'facade', seed: 0.48, aoBase: 0.78 }); g.box(0, 8.2, 0, 29, 0.6, 13, R.ROOF2);
-    frontage(g, 20, 8.2, 0.48); g.pop();
+    g.fine(() => frontage(g, 20, 8.2, 0.48)); g.pop();
     for (const [x, y, rot] of [[cx - 100, cy - 120, 0], [cx - 74, cy - 120, 0], [cx + 60, cy - 120, 0], [cx - 142, cy + 40, Math.PI / 2], [cx + 142, cy - 30, -Math.PI / 2]] as const) {
       g.at(x, BASE, -y, rot);
       g.box(0, 0, 0, 5.2, 3.1, 4, R.WALL1, { layer: 'facade', seed: (x * 0.01 + y * 0.02) % 1, aoBase: 0.8 });
@@ -261,7 +261,7 @@ export function buildStadium(circuit: Circuit): City {
       g.box(0, h + 0.75, 0, w * 0.62, 1.9, d * 0.56, wall, { ao: 0.9, top: R.LIGHTMETAL });
       const nd = nearest(x, y); if (nd.d < 52) {
         const dx = nd.p.x - x, dz = y - nd.p.y, side = Math.abs(dx) > Math.abs(dz), face = side ? Math.sign(dx) * Math.PI / 2 : dz > 0 ? 0 : Math.PI;
-        g.at(0, 0.5, 0, face); g.at(0, 0, (side ? w : d) / 2); frontage(g, side ? d : w, h, seed); g.pop(); g.pop();
+        g.at(0, 0.5, 0, face); g.at(0, 0, (side ? w : d) / 2); g.fine(() => frontage(g, side ? d : w, h, seed)); g.pop(); g.pop();
       }
       if (seed > 0.55) { for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.box(sx * w * 0.3, h + 2.6, sz * d * 0.22, 0.11, 4.2, 0.11, R.METAL); }
       g.pop();
@@ -424,7 +424,7 @@ export function buildAirfield(circuit: Circuit): City {
     g.box(0, 8.9, 0, 34, 2.3, 9, R.WALL3); g.box(0, 11.2, 0, 35, 0.35, 10, R.ACC1);
     g.quad([-21, 9.35, 4.56], [21, 9.35, 4.56], [21, 11.1, 4.56], [-21, 11.1, 4.56], R.ACC1, { layer: 'sign', role2: R.HULL, uv: signUV(5) });
     g.quad([21, 9.35, -4.56], [-21, 9.35, -4.56], [-21, 11.1, -4.56], [21, 11.1, -4.56], R.ACC1, { layer: 'sign', role2: R.HULL, uv: signUV(0) });
-    frontage(g, 38, 8.4, 0.35);
+    g.fine(() => frontage(g, 38, 8.4, 0.35));
     for (let q = -32; q <= 32; q += 16) { g.box(q, 0, 13.4, 0.34, 5.4, 0.34, R.METAL); flagAt(q + 4, 5.3, 13.3, 3.1, [R.ACC1, R.ACC3, R.ACC2][Math.abs(Math.round(q / 16)) % 3], q, 0, 2.2, 1.4); }
     g.box(0, 5.25, 13.4, 72, 0.28, 5.6, R.HULL);
     for (let q = -32; q <= 32; q += 8) g.box(q, 5.05, 12.0, 0.12, 0.12, 2.0, R.METAL);
@@ -575,7 +575,7 @@ export function buildAirfield(circuit: Circuit): City {
       const nd = nearest(x, y);
       if (nd.d < 56) {
         const dx = nd.p.x - x, dz = y - nd.p.y, side = Math.abs(dx) > Math.abs(dz), face = side ? Math.sign(dx) * Math.PI / 2 : dz > 0 ? 0 : Math.PI;
-        g.at(0, 0, 0, face); g.at(0, 0, (side ? w : d) / 2); frontage(g, side ? d : w, h, seed); g.pop(); g.pop();
+        g.at(0, 0, 0, face); g.at(0, 0, (side ? w : d) / 2); g.fine(() => frontage(g, side ? d : w, h, seed)); g.pop(); g.pop();
       }
       g.pop();
     }

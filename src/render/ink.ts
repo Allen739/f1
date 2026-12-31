@@ -24,7 +24,7 @@ export function makeInk(colour: THREE.Texture): Ink {
   const quarter = small('bloom quarter'), eighth = small('bloom eighth'), spread = small('bloom');
   const texel = uniform(new THREE.Vector2(1, 1)) as N, qTexel = uniform(new THREE.Vector2(1, 1)) as N, eTexel = uniform(new THREE.Vector2(1, 1)) as N, aspect = uniform(16 / 9) as N;
   const speed = uniform(0) as N, flash = uniform(0) as N, focus = uniform(new THREE.Vector2(0.5, 0.45)) as N, lens = uniform(1) as N, depth = uniform(0) as N, shutter = uniform(0.75) as N, moving = uniform(0) as N;
-  const was = uniform(new THREE.Matrix4()) as N, fit = uniform(new THREE.Vector2(1, 1)) as N;
+  const was = uniform(new THREE.Matrix4()) as N, fit = uniform(new THREE.Vector2(1, 1)) as N, crisp = uniform(0.08) as N;
   const pass = (body: () => N) => { const m = new THREE.NodeMaterial(); m.depthTest = m.depthWrite = false; m.fragmentNode = Fn(body)(); return m; };
   const at = (uv: N) => texture(colour, uv).level(0);
 
@@ -34,11 +34,16 @@ export function makeInk(colour: THREE.Texture): Ink {
   const join = pass(() => { const s = texture(quarter.texture, screenUV).rgb.mul(0.42).toVar(); for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + 0.3, r = k % 2 ? 1.1 : 3.1; s.addAssign(texture(eighth.texture, screenUV.add(vec2(Math.cos(a) * r, Math.sin(a) * r).mul(eTexel))).rgb.mul(k % 2 ? 0.1 : 0.075)); } return vec4(s, 1); });
 
   const final = pass(() => {
-    const uv = screenUV, here = at(uv).toVar(), c = here.rgb.toVar(), noise = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))), dist = min(log(max(float(1).sub(here.a), 0.0006)).negate().mul(FAR), 640);
+    const uv = screenUV, here = at(uv).toVar(), c = here.rgb.toVar(), noise = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))), blurred = float(0).toVar(), dist = min(log(max(float(1).sub(here.a), 0.0006)).negate().mul(FAR), 640);
     If(moving.greaterThan(0.5).and(here.a.greaterThan(0.004)), () => {
       const ndc = vec2(uv.x.mul(2).sub(1), float(1).sub(uv.y.mul(2))), ray = normalize(vec3(ndc.mul(fit), -1)), before = was.mul(vec4(ray.mul(dist), 1)), then = before.xy.div(max(before.w, 0.05)), go = ndc.sub(then).mul(vec2(0.5, -0.5)).toVar();
       const long = length(go.mul(vec2(aspect, 1))); go.mulAssign(min(float(1), float(0.055).div(max(long, 0.00001))));
-      If(long.greaterThan(0.0012), () => { const sum = c.toVar(), n = float(1).toVar(); for (let k = 0; k < 6; k++) { const t = noise.add(k).div(6).sub(0.5), s = at(uv.add(go.mul(t))), w = smoothstep(0.004, 0.03, s.a); sum.addAssign(s.rgb.mul(w)); n.addAssign(w); } c.assign(sum.div(n)); });
+      If(long.greaterThan(0.0012), () => { const sum = c.toVar(), n = float(1).toVar(); for (let k = 0; k < 6; k++) { const t = noise.add(k).div(6).sub(0.5), s = at(uv.add(go.mul(t))), w = smoothstep(0.004, 0.03, s.a); sum.addAssign(s.rgb.mul(w)); n.addAssign(w); } c.assign(sum.div(n)); blurred.assign(1); });
+    });
+    // crisp edges: lift each pixel away from its neighbours, less where that would ring or clip
+    If(blurred.lessThan(0.5).and(crisp.greaterThan(0.001)), () => {
+      const n = at(uv.sub(vec2(0, texel.y))).rgb, s = at(uv.add(vec2(0, texel.y))).rgb, e = at(uv.add(vec2(texel.x, 0))).rgb, w = at(uv.sub(vec2(texel.x, 0))).rgb, lo = min(min(min(n, s), min(e, w)), c), hi = max(max(max(n, s), max(e, w)), c);
+      const k = T.sqrt(clamp(min(lo, float(1).sub(hi)).div(max(hi, 0.001)), 0, 1)).mul(crisp).negate(); c.assign(clamp(c.add(n.add(s).add(e).add(w).mul(k)).div(k.mul(4).add(1)), 0, 1));
     });
     If(depth.greaterThan(0.01).and(here.a.greaterThan(0.004)), () => { // a long lens: everything past the car melts
       const r = smoothstep(depth, depth.mul(3.6), dist).mul(0.0105).toVar();
@@ -63,7 +68,8 @@ export function makeInk(colour: THREE.Texture): Ink {
       eye.copy(P); gaze.copy(Q); seen = now;
     },
     render(r) { for (const [m, t] of [[bright, quarter], [wide, eighth], [join, spread]] as const) { quad.material = m; r.setRenderTarget(t); quad.render(r); } quad.material = final; r.setRenderTarget(null); quad.render(r); },
-    resize(w, h, ow, oh) { texel.value.set(1 / w, 1 / h); aspect.value = ow / oh; const a = Math.max(8, Math.round(w / 4)), b = Math.max(8, Math.round(h / 4)); quarter.setSize(a, b); spread.setSize(a, b); qTexel.value.set(1 / a, 1 / b); const c = Math.max(4, a >> 1), d = Math.max(4, b >> 1); eighth.setSize(c, d); eTexel.value.set(1 / c, 1 / d); },
+    resize(w, h, ow, oh) { texel.value.set(1 / w, 1 / h); crisp.value = 0.075 + 0.2 * Math.min(0.45, Math.max(0, 1 - h / oh)); // fewer lines than the screen: sharpen harder
+      aspect.value = ow / oh; const a = Math.max(8, Math.round(w / 4)), b = Math.max(8, Math.round(h / 4)); quarter.setSize(a, b); spread.setSize(a, b); qTexel.value.set(1 / a, 1 / b); const c = Math.max(4, a >> 1), d = Math.max(4, b >> 1); eighth.setSize(c, d); eTexel.value.set(1 / c, 1 / d); },
     dispose() { for (const m of [bright, wide, join, final]) m.dispose(); for (const t of [quarter, eighth, spread]) t.dispose(); },
   };
 }

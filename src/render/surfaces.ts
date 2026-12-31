@@ -130,13 +130,13 @@ export function makeSurfaces(maps: Maps) {
       if (kind === 'fence') { const t = texture(maps.mesh, vUv), far = smoothstep(18, 75, dist); cover = mix(clamp(t.w.mul(1.25), 0, 1), float(0.2), far); L.mulAssign(t.x.mul(0.5).add(0.5)); }
 
       const shf = sunlight(sh, kind === 'road' || kind === 'apron' || kind === 'plain' || kind === 'sign');
-      const lc = lightAt(W, N, shf, vAo);
+      const lamps = lampsAt(W), lc = lightAt(W, N, shf, vAo, lamps); // one look at the lamp map serves the whole pixel
       if (kind === 'leaf') { const through = pow(max(dot(V, look.sun).negate(), 0), 3).mul(shf).mul(look.sunOn); lc.addAssign(look.sunCol.mul(vec3(0.95, 1, 0.35)).mul(through).mul(0.75)); }
       const col = L.mul(lc).add(emission).toVar();
       // a sheen on anything smooth: the sun's own reflection, and the sky at a glancing angle
       if (kind !== 'leaf' && kind !== 'fence' && kind !== 'flag' && kind !== 'facade') {
-        const H = normalize(look.sun.add(V)), nh = max(dot(N, H), 0), nv = max(dot(N, V), 0), f = pow(float(1).sub(nv), 5), lamps = lampsAt(W).mul(0.5);
-        col.addAssign(look.sunCol.mul(look.sunOn).mul(shf).add(lamps).mul(pow(nh, 46)).mul(gloss).mul(rough.mul(0.8).add(0.35)));
+        const H = normalize(look.sun.add(V)), nh = max(dot(N, H), 0), nv = max(dot(N, V), 0), f = pow(float(1).sub(nv), 5);
+        col.addAssign(look.sunCol.mul(look.sunOn).mul(shf).add(lamps.mul(0.5)).mul(pow(nh, 46)).mul(gloss).mul(rough.mul(0.8).add(0.35)));
         col.addAssign(mix(look.fog1, look.sky.element(int(3)), 0.45).mul(f.mul(gloss.mul(0.55))).mul(vAo));
       }
       if (kind === 'road' || kind === 'apron') If(look.wet.greaterThan(0.01), () => { // standing water: darker stones and the world upside down in it

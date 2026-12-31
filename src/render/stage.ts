@@ -18,6 +18,10 @@ export type Quality = { name: string; scale: number; shadow: number; crowd: numb
 export const QUALITY: Record<string, Quality> = {
   low: { name: 'Low', scale: 0.7, shadow: 1024, crowd: 0.4 }, medium: { name: 'Medium', scale: 0.85, shadow: 2048, crowd: 0.7 }, high: { name: 'High', scale: 1, shadow: 3072, crowd: 1 },
 };
+/** Metres at which shutters, railings, hedges and other small things stop being drawn. */
+const FINE = 170;
+/** Frames over which a new scenery shadow map is drawn, so it never costs one frame dearly. */
+const SHARES = 6;
 const MAX_CARS = 8, REGION = 190, CAR_REGION = 44;
 
 export class Stage {
@@ -25,7 +29,7 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 9000);
   readonly renderer: THREE.WebGPURenderer; target!: THREE.RenderTarget; ink!: Ink;
   private sunCam = new THREE.OrthographicCamera(-REGION / 2, REGION / 2, REGION / 2, -REGION / 2, 0, 420); private carCam = new THREE.OrthographicCamera(-CAR_REGION / 2, CAR_REGION / 2, CAR_REGION / 2, -CAR_REGION / 2, 0, 120);
-  private sunMap!: THREE.RenderTarget; private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
+  /** Two scenery shadow maps: one in use, the other being drawn a share at a time. */ private sunMaps: THREE.RenderTarget[] = []; private front = 0; private share = -1; private nextM = new THREE.Matrix4(); private sunDir = new THREE.Vector3(0, 1, 0); private nextDir = new THREE.Vector3(0, 1, 0); private carMap!: THREE.RenderTarget; private carM = new THREE.Matrix4(); private centre = new THREE.Vector3(1e9, 0, 0);
   private carData = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX_CARS * 32), 32); private carGeo!: THREE.InstancedBufferGeometry; private padGeo!: THREE.InstancedBufferGeometry; private crowd: Crowd | null = null;
   private seen: Sectors[] = []; private lit: Sectors[] = []; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   quality: Quality = QUALITY.high; scale = 1; width = 0; height = 0; stats = { shadowDraws: 0 }; materials: Record<string, THREE.NodeMaterial> = {}; sunlight!: ReturnType<typeof makeSurfaces>['sunlight']; light!: ReturnType<typeof makeSurfaces>['light'];
@@ -61,7 +65,7 @@ export class Stage {
       this.crowd?.dispose();
       geometries.add(this.carGeo);
       for (const mat of Object.values(this.materials)) materials.add(mat);
-      this.ink?.dispose(); this.target?.dispose(); this.sunMap?.dispose(); this.carMap?.dispose();
+      this.ink?.dispose(); this.target?.dispose(); this.sunMaps.forEach((m) => m.dispose()); this.carMap?.dispose();
       this.letters?.dispose(); this.letters = undefined; this.lightMap?.pools.dispose(); this.lightMap?.heads.dispose();
       for (const g of geometries) g?.dispose();
       for (const m of materials) m.dispose();
@@ -71,15 +75,15 @@ export class Stage {
   async load(circuit: Circuit, quality: Quality, progress: (label: string, share: number) => void) {
     const breathe = () => new Promise((r) => setTimeout(r)); this.teardown(); this.quality = quality;
     progress('Waking the graphics card', 0.05); if (!this.started) { await this.renderer.init(); this.started = true; } setMood(MOODS.day);
-    this.sunMap = this.depthTarget(quality.shadow); this.carMap = this.depthTarget(1024); look.texel.value = 1 / quality.shadow; look.carTexel.value = 1 / 1024;
+    this.sunMaps = [this.depthTarget(quality.shadow), this.depthTarget(quality.shadow)]; this.front = 0; this.share = -1; this.carMap = this.depthTarget(1024); look.texel.value = 1 / quality.shadow; look.carTexel.value = 1 / 1024;
     const letters = makeLetters(circuit.venue.name); this.letters = letters;
     progress('Mixing the asphalt', 0.1); await breathe(); const shared = (this.shared ??= { grit: makeGrit(), wear: makeWear(), waves: makeWaves(), leaves: makeLeaves(), mesh: makeMesh() }), clouds = await loadClouds();
     progress(`Building ${circuit.venue.name}`, 0.18); await breathe(); const city = buildCity(circuit), map = (this.lightMap = bakeLamps(city.lights)); look.mapO.value.copy(map.origin); look.mapS.value = map.scale;
-    const { materials: mats, sunlight, light } = makeSurfaces({ shadow: this.sunMap.depthTexture!, car: this.carMap.depthTexture!, letters, clouds, pools: map.pools, heads: map.heads, ...shared }); this.materials = mats; this.sunlight = sunlight; this.light = light;
-    const layers = new Map<string, THREE.BufferGeometry[]>(); for (const { layer, geometry } of [...city.near, ...city.far]) { if (!layers.has(layer)) layers.set(layer, []); layers.get(layer)!.push(geometry); }
-    for (const [layer, parts] of layers) {
-      const m = new Sectors(Sectors.join(parts), mats[layer]); this.still(m); this.scene.add(m); this.seen.push(m);
-      const solid = parts.filter((g) => g.boundingSphere!.radius < 700); if (!['road', 'apron', 'fence'].includes(layer) && solid.length) { const c = new Sectors(solid.length === parts.length ? m.joined : Sectors.join(solid), layer === 'leaf' ? mats.leafShadow : mats.shadow); this.still(c); this.casters.add(c); this.lit.push(c); }
+    const { materials: mats, sunlight, light } = makeSurfaces({ shadow: this.sunMaps[0].depthTexture!, car: this.carMap.depthTexture!, letters, clouds, pools: map.pools, heads: map.heads, ...shared }); this.materials = mats; this.sunlight = sunlight; this.light = light; this.useShadow = light.useShadow;
+    const layers = new Map<string, { layer: string; fine: boolean; parts: THREE.BufferGeometry[] }>(); for (const { layer, fine, geometry } of [...city.near, ...city.far]) { const key = fine ? layer + '~' : layer; if (!layers.has(key)) layers.set(key, { layer, fine, parts: [] }); layers.get(key)!.parts.push(geometry); }
+    for (const { layer, fine, parts } of layers.values()) {
+      const m = new Sectors(Sectors.join(parts), mats[layer]); if (fine) m.reach = FINE; this.still(m); this.scene.add(m); this.seen.push(m);
+      const solid = parts.filter((g) => g.boundingSphere!.radius < 700); if (!['road', 'apron', 'fence'].includes(layer) && solid.length) { const c = new Sectors(solid.length === parts.length ? m.joined : Sectors.join(solid), layer === 'leaf' ? mats.leafShadow : mats.shadow); if (fine) c.reach = FINE; this.still(c); this.casters.add(c); this.lit.push(c); }
     }
     this.addCrowd(city.fans);
     this.addCars(); this.addBackdrop();
@@ -134,21 +138,27 @@ export class Stage {
   }
 
   /** Point a light camera at a spot, snapped to whole shadow pixels so edges do not crawl, and store the matrix shaders use. */
-  private aim(cam: THREE.OrthographicCamera, size: number, texels: number, at: THREE.Vector3, back: number, out: THREE.Matrix4) {
-    const f = look.sun.value.clone().negate() as THREE.Vector3, r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize(), u = new THREE.Vector3().crossVectors(r, f), px = size / texels, a = Math.round(at.dot(r) / px) * px, b = Math.round(at.dot(u) / px) * px, d = at.dot(f);
+  private aim(cam: THREE.OrthographicCamera, size: number, texels: number, at: THREE.Vector3, back: number, out: THREE.Matrix4, sun: THREE.Vector3) {
+    const f = sun.clone().negate(), r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize(), u = new THREE.Vector3().crossVectors(r, f), px = size / texels, a = Math.round(at.dot(r) / px) * px, b = Math.round(at.dot(u) / px) * px, d = at.dot(f);
     const c = r.clone().multiplyScalar(a).addScaledVector(u, b).addScaledVector(f, d - back); cam.position.copy(c); cam.up.copy(u); cam.lookAt(c.clone().add(f)); cam.updateMatrixWorld(true); const depth = cam.far;
     out.set(r.x / size, r.y / size, r.z / size, 0.5 - c.dot(r) / size, -u.x / size, -u.y / size, -u.z / size, 0.5 + c.dot(u) / size, f.x / depth, f.y / depth, f.z / depth, -c.dot(f) / depth, 0, 0, 0, 1);
   }
 
-  private choose(list: Sectors[], cam: THREE.Camera) { this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); for (const m of list) if (this.everything) m.all(); else m.aim(this.frustum, cam.position); }
-  private everything = false;
+  private choose(list: Sectors[], cam: THREE.Camera, eye = cam.position) { this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); for (const m of list) if (this.everything) m.all(); else m.aim(this.frustum, eye); }
+  private everything = false; private useShadow: (map: THREE.DepthTexture) => void = () => {};
 
   render(focus: THREE.Vector3, ahead: THREE.Vector3) {
     const r = this.renderer; r.info.reset(); this.camera.updateMatrixWorld(true);
     // still scenery only needs a new shadow map when the car has moved on; the cars get their own small one every frame
     const want = focus.clone().addScaledVector(ahead, 56);
-    if (want.distanceTo(this.centre) > 20) { this.centre.copy(want); this.aim(this.sunCam, REGION, this.quality.shadow, want, 210, look.shadowM.value); this.choose(this.lit, this.sunCam); r.setRenderTarget(this.sunMap); r.clear(); r.render(this.casters, this.sunCam); this.stats.shadowDraws++; }
-    this.aim(this.carCam, CAR_REGION, 1024, focus.clone().addScaledVector(ahead, 10), 60, this.carM); this.fitCars(); r.setRenderTarget(this.carMap); r.clear(); r.render(this.carCasters, this.carCam);
+    const gone = want.distanceTo(this.centre), cut = this.everything || gone > 70; // after a cut there is nothing to go on showing, so draw it all now
+    if (cut || (this.share < 0 && gone > 20)) { this.centre.copy(want); this.nextDir.copy(look.sun.value); this.aim(this.sunCam, REGION, this.quality.shadow, want, 210, this.nextM, this.nextDir); this.choose(this.lit, this.sunCam, want); this.share = 0; }
+    if (this.share >= 0) {
+      const back = 1 - this.front; r.setRenderTarget(this.sunMaps[back]); if (this.share === 0) r.clear();
+      if (cut) { r.render(this.casters, this.sunCam); this.share = SHARES; } else { for (const m of this.lit) m.share(this.share, SHARES); r.render(this.casters, this.sunCam); this.share++; }
+      if (this.share >= SHARES) { this.front = back; this.share = -1; look.shadowM.value.copy(this.nextM); this.sunDir.copy(this.nextDir); this.useShadow(this.sunMaps[back].depthTexture!); this.stats.shadowDraws++; }
+    }
+    this.aim(this.carCam, CAR_REGION, 1024, focus.clone().addScaledVector(ahead, 10), 60, this.carM, this.sunDir); this.fitCars(); r.setRenderTarget(this.carMap); r.clear(); r.render(this.carCasters, this.carCam);
     this.choose(this.seen, this.camera); if (this.everything) this.crowd?.sample(); else this.crowd?.aim(this.frustum, this.camera.position, this.quality.crowd, this.quality.scale); r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.camera); this.ink.aim(this.camera); this.ink.render(r);
   }
   /** The car map sees the same light, so its coordinates are the scenery map's scaled and moved. */
