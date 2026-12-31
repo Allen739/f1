@@ -1,7 +1,11 @@
+import { icon, keycap } from './icons.ts';
+
 /** On-screen driving controls for touch screens: steering pads on the left, pedals on the right, small system buttons. */
 export type TouchState = { left: boolean; right: boolean; gas: boolean; brake: boolean; boost: boolean };
 type Hold = keyof TouchState;
 const HOLD: Record<string, Hold> = { tleft: 'left', tright: 'right', tgas: 'gas', tbrake: 'brake', tboost: 'boost' };
+
+const arrow = (k: string) => keycap(k).replace(/<\/?kbd[^>]*>/g, '');
 
 export class Touch {
   readonly root = document.createElement('div'); readonly state: TouchState = { left: false, right: false, gas: false, brake: false, boost: false };
@@ -9,10 +13,10 @@ export class Touch {
   enabled = false; private active = false;
   constructor(on: (a: string) => void, force = false, onChange?: () => void) {
     this.on = on; this.root.className = 'touchpad off'; this.root.setAttribute('role', 'group'); this.root.setAttribute('aria-label', 'Touch driving controls');
-    this.root.innerHTML = `<div class="tsteer"><button class="tleft" data-hold="left" aria-label="Steer left">◀</button><button class="tright" data-hold="right" aria-label="Steer right">▶</button></div>
+    this.root.innerHTML = `<div class="tsteer"><button class="tleft" data-hold="left" aria-label="Steer left">${arrow('←')}</button><button class="tright" data-hold="right" aria-label="Steer right">${arrow('→')}</button></div>
       <div class="tpedals"><button class="tbrake" data-hold="brake" aria-label="Brake">Brake</button><button class="tgas" data-hold="gas" aria-label="Throttle">Go</button></div>
-      <div class="ters"><button class="tboost" data-hold="boost" aria-label="Battery boost">Boost</button></div>
-      <div class="tmini"><button data-act="camera" aria-label="Camera">View</button><button data-act="recover" aria-label="Repair and rejoin, 3 seconds">Fix</button><button data-act="pause" aria-label="Pause">Pause</button></div>`;
+      <div class="ters"><button class="tboost" data-hold="boost" aria-label="Battery boost">${icon('battery')}</button></div>
+      <div class="tmini"><button data-act="camera" aria-label="Camera">${icon('camera')}</button><button data-act="recover" aria-label="Repair and rejoin, 3 seconds">${icon('repair')}</button><button data-act="pause" aria-label="Pause">${icon('pause')}</button></div>`;
     this.root.addEventListener('pointerdown', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || this.root.classList.contains('off')) return;
       e.preventDefault();

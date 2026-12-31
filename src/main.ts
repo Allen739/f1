@@ -7,7 +7,7 @@ import { specFor, type UpgradeKey } from './physics/upgrades.ts';
 import { loadBest, saveBest } from './race/best.ts';
 import { awardRace, buyUpgrade, CAREER_KEY, LEGACY_CAREER_KEY, defaultCareer, nextSeason, parseCareer, PRIZE_SCALE, serialiseCareer, standings, type Career, type Reward } from './race/career.ts';
 import { COMPANIES, DAMAGES, defaultSetup, DIFFICULTIES, LAPS, LIGHTS, WEATHERS, type Light, type RaceSetup } from './race/options.ts';
-import { PAINTS, paintOpen } from './race/paints.ts';
+import { PAINTS, paintOpen, type Paint } from './race/paints.ts';
 import { CALENDAR, rivalEdge, UNQUALIFIED_SLOT } from './race/season.ts';
 import { Session, formatTime, type QualifyingTime } from './race/session.ts';
 import { TEAMS } from './rivals/teams.ts';
@@ -24,6 +24,7 @@ import { isVenueId, VENUES } from './track/venues.ts';
 import { Ground } from './track/surface.ts';
 import { Hud, sentence } from './ui/hud.ts';
 import { Input, type Action } from './ui/input.ts';
+import { accent } from './ui/accent.ts';
 import { Menu, type MenuModel } from './ui/menu.ts';
 import type { Purpose, RunState, ScreenName, Tab } from './ui/screens.ts';
 import { loadSettings, saveSettings, type PadBindings, type Settings } from './ui/settings.ts';
@@ -66,12 +67,7 @@ function bestAt(id: string) {
 }
 function applySettings() { session.aids = { ...settings.aids }; rig.baseFov = settings.fov; rig.view = settings.view; sound.setMuted(!settings.sound); sound.setLevels(settings.volume, settings.engineVolume, settings.effectsVolume); saveSettings(settings); }
 /** Dress the car in a paint scheme: the 3D car, the race display and the menus all read these colours. */
-function dress(id: string) { paint = id; const { colours: c, pattern } = PAINTS.find((p) => p.id === id)!; LIVERIES[0] = c; PATTERNS[0] = pattern; TEAMS[0].colour = c[0]; hud?.paint(c[0]); moodStep = -1; accent(c); }
-/** The interface wears your car's colour. Paint that would vanish on black hands over to the second colour. */
-function accent(c: readonly [string, string, string]) {
-  const light = (h: string) => { const n = parseInt(h.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; }, team = light(c[0]) < 0.17 || light(c[0]) > 0.9 ? c[1] : c[0], l = light(team), s = document.documentElement.style;
-  s.setProperty('--team', team); s.setProperty('--team-lit', l > 0.42 ? team : `color-mix(in srgb, ${team} ${Math.round(100 - (0.42 - l) * 110)}%, #fff)`); s.setProperty('--team-ink', l > 0.56 ? '#000' : '#fff');
-}
+function dress(id: string) { paint = id; const { colours: c, pattern } = PAINTS.find((p) => p.id === id)!; LIVERIES[0] = c; PATTERNS[0] = pattern; TEAMS[0].colour = c[0]; hud?.paint(c); moodStep = -1; accent(c); }
 
 // ---- menus
 function runState(): RunState | null {
@@ -115,7 +111,9 @@ const cycle = <V>(all: readonly V[], now: V, dir: number) => all[(all.indexOf(no
 const AIDS = { aidsSteering: 'steering', aidsTraction: 'traction', aidsAbs: 'abs', aidsAuto: 'autoGears' } as const;
 /** Settings that slide: lowest, highest and one step. */
 const LEVELS = { sensitivity: [0.5, 1.8, 0.1], deadzone: [0.02, 0.2, 0.01], fov: [50, 74, 2], volume: [0, 1, 0.1], engineVolume: [0, 1, 0.1], effectsVolume: [0, 1, 0.1] } as const;
-function setLevel(k: string, share: number) { const l = LEVELS[k as keyof typeof LEVELS]; if (!l) return; const [lo, hi, by] = l; settings[k as keyof typeof LEVELS] = clamp(lo + Math.round((clamp(share) * (hi - lo)) / by) * by, lo, hi); applySettings(); sound.tick(); render(k); }
+function setLevel(k: string, share: number) { const l = LEVELS[k as keyof typeof LEVELS]; if (!l) return; const [lo, hi, by] = l, v = clamp(lo + Math.round((clamp(share) * (hi - lo)) / by) * by, lo, hi); if (Math.abs(v - settings[k as keyof typeof LEVELS]) < 1e-6) return; settings[k as keyof typeof LEVELS] = v; applySettings(); sound.tick(); render(k); }
+/** Try a paint on. Locked ones are shown on the car but not kept. */
+function wear(p: Paint) { dress(p.id); if (paintOpen(p, career.wins, career.titles)) { career = { ...career, paint: p.id }; saveCareer(); } sound.tick(); render('paint'); }
 /** A menu control was pressed, or moved left (-1) or right (1). */
 function use(k: string, dir: number) {
   if (!ready) return; const [verb, what = ''] = k.split(':'), done = () => { saveSettings(settings); sound.tick(); render(); };
@@ -126,11 +124,12 @@ function use(k: string, dir: number) {
     if (what === 'garage' && run.season) part = 'power'; go(what as ScreenName, what === 'season' ? ['home'] : undefined); return;
   }
   if (verb === 'pick') { sound.ui(); pick = settings.venue = what; saveSettings(settings); if (purpose === 'look') { shot = 0; shotTime = 0; void load(what, () => go('look', ['home', 'circuit'])); } else go('setup'); return; }
-  if (verb === 'tab') { sound.tick(); tab = what as Tab; menu.show('options', model, ({ driving: 'aidsSteering', controls: 'deadzone', picture: 'quality', sound: 'volume' } as const)[tab]); return; }
+  if (verb === 'tab') { sound.tick(); tab = what as Tab; menu.show('options', model, ({ driving: 'aidsSteering', controls: 'deadzone', picture: 'quality', sound: 'sound' } as const)[tab]); return; }
   if (verb === 'buy') {
     const next = buyUpgrade(career, what as UpgradeKey); if (next === career) { sound.no(); return; }
     career = next; session.player.spec = specFor(career.upgrades); saveCareer(); sound.buy(); render(k); return;
   }
+  if (verb === 'wear') { wear(PAINTS.find((p) => p.id === what)!); return; }
   if (verb === 'bind') {
     const which = what as keyof PadBindings; sound.ui(); capturing = which; render(k);
     input.capture = (btn) => { if (btn !== 0 && btn !== 9) { settings.pad[which] = btn; saveSettings(settings); } stopCapture(); }; return; // A and Start stay with the menus
@@ -152,7 +151,7 @@ function use(k: string, dir: number) {
     case 'quality': setQuality(cycle(Object.keys(QUALITY), settings.quality, dir)); done(); return;
     case 'meter': settings.meter = !settings.meter; hud.meter(''); done(); return;
     case 'sound': settings.sound = !settings.sound; applySettings(); done(); return;
-    case 'paint': { const next = cycle(PAINTS, PAINTS.find((p) => p.id === paint)!, dir); dress(next.id); if (paintOpen(next, career.wins, career.titles)) { career = { ...career, paint: next.id }; saveCareer(); } sound.tick(); render('paint'); return; }
+    case 'paint': wear(cycle(PAINTS, PAINTS.find((p) => p.id === paint)!, dir)); return;
     case 'shot': shot += dir || 1; shotTime = 0; sound.tick(); render('shot'); return;
     case 'race-here': sound.ui(); purpose = 'race'; go('setup', ['home', 'circuit']); return;
     case 'start': sound.ui(); void start(purpose === 'trial' ? 'trial' : 'race', false); return;
@@ -219,7 +218,7 @@ async function load(id: string, then: () => void) {
     progress('Drawing the circuit', 0.02); await new Promise((r) => setTimeout(r, 30));
     if (hud) { quiet(); fx.dispose(); rain.dispose(); hud.destroy(); circuit = new Circuit(2, id); session = newSession(circuit); rig = new CameraRig(circuit); clock = new FixedClock(STEP); }
     lastLights = 0; time = 0; dyn.sum = dyn.n = dyn.good = dyn.wait = dyn.fail = dyn.worst = 0;
-    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); rain = new Rain(stage); hud = new Hud(circuit, ui); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, dyn.scale);
+    await stage.load(circuit, QUALITY[settings.quality], progress); fx = new Effects(stage); rain = new Rain(stage); hud = new Hud(circuit, ui, LIVERIES); ui.append(menu.root); dress(paint); stage.setQuality(QUALITY[settings.quality]); stage.resize(innerWidth, innerHeight, dyn.scale);
     session.practice(false); applySettings(); rig.update(stage.camera, session.player, session.player.pose, 0, 0, false); stage.setCars([view(session.player.pose, 0, 0)]); await stage.warm(progress);
     probeState.loadMs = performance.now() - t0; last = performance.now(); loading = false; ready = true; refreshProbe(probeParts()); then();
   } catch (e) { loading = false; ready = false; console.error(e); menu.fail(e instanceof Error ? e.message : String(e)); }

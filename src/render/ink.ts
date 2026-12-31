@@ -48,7 +48,7 @@ export function makeInk(colour: THREE.Texture): Ink {
     });
     If(depth.greaterThan(0.01).and(here.a.greaterThan(0.004)), () => { // a long lens: everything past the car melts
       const r = smoothstep(depth, depth.mul(3.6), dist).mul(0.0105).toVar();
-      If(r.greaterThan(0.0004), () => { const sum = c.mul(c).toVar(), n = float(1).toVar(); for (let k = 0; k < 18; k++) { const a = float(k * 2.39996).add(noise.mul(6.283)), q = Math.sqrt((k + 0.6) / 18), s = at(uv.add(vec2(cos(a).div(aspect), sin(a)).mul(r.mul(q)))), w = smoothstep(0.004, 0.03, s.a).mul(max(max(s.r, s.g), s.b).pow(3).mul(2.2).add(0.4)); sum.addAssign(s.rgb.mul(s.rgb).mul(w)); n.addAssign(w); } c.assign(pow(sum.div(n), vec3(0.5))); });
+      If(r.greaterThan(0.0004), () => { const sum = c.mul(c).toVar(), n = float(1).toVar(); for (let k = 0; k < 32; k++) { const a = float(k * 2.39996).add(noise.mul(0.7)), q = Math.sqrt((k + 0.6) / 32), s = at(uv.add(vec2(cos(a).div(aspect), sin(a)).mul(r.mul(q)))), w = smoothstep(0.004, 0.03, s.a).mul(max(max(s.r, s.g), s.b).pow(3).mul(2.2).add(0.4)); sum.addAssign(s.rgb.mul(s.rgb).mul(w)); n.addAssign(w); } c.assign(pow(sum.div(n), vec3(0.5))); });
     });
     // raindrops on the lens: each bends the view behind it upside down, sits for a moment, then runs off
     If(drops.greaterThan(0.02), () => {
@@ -62,7 +62,7 @@ export function makeInk(colour: THREE.Texture): Ink {
     const glow = texture(spread.texture, uv).rgb, lin = c.mul(c).add(glow.mul(vec3(1, 0.96, 0.9)).mul(mix(float(0.5), float(0.85), look.lamp))); c.assign(pow(max(lin, 0), vec3(0.5)));
     // colour: a gentle film curve, cool shade and warm light
     const lum = dot(c, vec3(0.3, 0.6, 0.1)); c.assign(mix(vec3(lum, lum, lum), c, 1.1)); c.assign(mix(c, c.mul(c).mul(float(3).sub(c.mul(2))), 0.3)); c.addAssign(mix(vec3(-0.012, 0.0, 0.018), vec3(0.014, 0.004, -0.014), smoothstep(0.1, 0.85, lum)));
-    const q = uv.sub(0.5), edge = dot(q, q); c.mulAssign(float(1).sub(edge.mul(0.5))); c.addAssign(hash2(floor(screenCoordinate.xy).add(fract(look.time.mul(7)).mul(91))).sub(0.5).mul(0.022));
+    const q = uv.sub(0.5), edge = dot(q, q); c.mulAssign(float(1).sub(edge.mul(0.5))); c.addAssign(hash2(floor(screenCoordinate.xy).add(fract(look.time.mul(7)).mul(91))).sub(0.5).mul(0.013));
     c.addAssign(vec3(1.0, 0.95, 0.88).sub(c).mul(flash.mul(0.7)));
     return vec4(clamp(c, 0, 1), 1);
   });

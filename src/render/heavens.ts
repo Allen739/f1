@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { enc, farness, hash2, look, T, type Light } from './shade.ts';
 type N = any;
 const {
-  abs, asin, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, clamp, dot, exp, float, floor, Fn, fract, If, int, length, max, mix, normalize, pow, screenCoordinate, sin, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4,
+  abs, asin, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, clamp, dot, exp, float, floor, Fn, fract, If, int, length, log2, max, mix, normalize, pow, screenCoordinate, sin, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4,
 } = T;
 const backdrop = (name: string) => { const m = new THREE.NodeMaterial(); m.name = name; m.side = THREE.DoubleSide; m.depthWrite = false; return m; };
 /** Keeps the brightest cloud edges from burning out while leaving ordinary sky colours as they were chosen. */
@@ -34,9 +34,11 @@ export function makeSea({ maps, lod, skyAt, fogTint, lampsAt }: Light) {
   sea.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(p, 1));
   sea.fragmentNode = Fn(() => {
     const view = cameraPosition.sub(W), dist = length(view).toVar(), V = view.div(dist), t = look.time, S = (i: number) => look.sea.element(int(i)), night = smoothstep(0.5, 0.85, look.lamp);
-    const wave = (scale: number, dx: number, dz: number, turn = 0) => { const c = Math.cos(turn), s = Math.sin(turn), q = vec2(W.x.mul(c).sub(W.z.mul(s)), W.x.mul(s).add(W.z.mul(c))); return texture(maps.waves, q.mul(scale).add(vec2(t.mul(dx), t.mul(dz)))).level(max(lod(dist, scale, 256).sub(0.6), 0)); };
+    // seen from low down a pixel covers a long strip of water, so the waves are blurred along with it instead of breaking into speckle
+    const graze = clamp(log2(max(V.y, 0.002)).negate().sub(1.6).mul(0.62), 0, 4).toVar();
+    const wave = (scale: number, dx: number, dz: number, turn = 0) => { const c = Math.cos(turn), s = Math.sin(turn), q = vec2(W.x.mul(c).sub(W.z.mul(s)), W.x.mul(s).add(W.z.mul(c))); return texture(maps.waves, q.mul(scale).add(vec2(t.mul(dx), t.mul(dz)))).level(max(lod(dist, scale, 256).sub(0.6).add(graze), 0)); };
     const big = wave(0.0115, 0.0042, 0.0061, 0.4).toVar(), mid = wave(0.047, -0.011, 0.019, 1.3).toVar(), small = wave(0.21, 0.05, -0.041, 2.2).toVar(), calmFar = smoothstep(1500, 60, dist);
-    const slope = big.xy.sub(0.5).mul(0.3).add(mid.xy.sub(0.5).mul(0.42)).add(small.xy.sub(0.5).mul(0.36)).mul(calmFar.mul(0.7).add(0.3)), n = normalize(vec3(slope.x, 1, slope.y)), nv = max(dot(n, V), 0.02), F = pow(float(1).sub(nv), 5).mul(0.9).add(0.03);
+    const slope = big.xy.sub(0.5).mul(0.3).add(mid.xy.sub(0.5).mul(0.42)).add(small.xy.sub(0.5).mul(0.36)).mul(calmFar.mul(0.7).add(0.3)), n = normalize(vec3(slope.x, 1, slope.y)), nv = max(dot(n, V), 0.02).add(graze.mul(0.045)), F = pow(float(1).sub(nv), 5).mul(0.9).add(0.03);
     const R0 = n.mul(nv.mul(2)).sub(V), R = normalize(vec3(R0.x, abs(R0.y).add(0.02), R0.z)), height = big.z.mul(0.5).add(mid.z.mul(0.35)).add(small.z.mul(0.15));
     // deep water below, light coming through the tops of the waves
     const sunny = look.sunCol.mul(look.sunOn).mul(max(look.sun.y, 0)).add(look.skyAmb), c = mix(S(1), S(0), clamp(height.sub(0.36).mul(1.9).add(pow(nv, 3).mul(0.1)), 0, 1)).mul(sunny.mul(0.42).add(0.1)).toVar();

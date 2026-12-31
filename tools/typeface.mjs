@@ -6,8 +6,8 @@ import { deflateSync } from 'node:zlib';
 
 const CAP = 700, XH = 520, ASC = 745, DESC = -185;
 const MASTERS = [
-  { file: 'aftergrid-text', style: 'Medium', weight: 500, V: 90, H: 76, W: 470, R: 170, Ri: 86, side: 54, shear: 0 },
-  { file: 'aftergrid-bold', style: 'Bold', weight: 700, V: 128, H: 104, W: 500, R: 178, Ri: 66, side: 48, shear: 0 },
+  { file: 'aftergrid-text', style: 'Medium', weight: 500, V: 98, H: 83, W: 474, R: 170, Ri: 84, side: 50, shear: 0 },
+  { file: 'aftergrid-bold', style: 'Bold', weight: 700, V: 134, H: 110, W: 504, R: 178, Ri: 62, side: 45, shear: 0 },
   { file: 'aftergrid-display', style: 'Black Italic', weight: 900, V: 178, H: 138, W: 610, R: 190, Ri: 46, side: 40, shear: Math.tan((11 * Math.PI) / 180) },
 ];
 
@@ -33,7 +33,7 @@ const upper = {
   N: [1.06, [s([0, 0], [0, 1]), s([1, 0], [1, 1]), s([0.04, 1], [0.96, 0])]],
   O: [1.05, [box()]],
   P: [0.98, [s([0, 0], [0, 1], [1, 1, 1], [1, 0.38, 1], [0, 0.38])]],
-  Q: [1.05, [box(), s([0.52, 0.34], [0.98, -0.1])]],
+  Q: [1.05, [box(), s([0.7, 0.34], [0.7, -0.3])]],
   R: [1.01, [s([0, 0], [0, 1], [1, 1, 1], [1, 0.4, 1], [0, 0.4]), s([0.42, 0.44], [0.96, 0])]],
   S: [0.98, [s([1, 0.75], [1, 1, 1], [0, 1, 1], [0, 0.515, 0.9], [1, 0.515, 0.9], [1, 0, 1], [0, 0, 1], [0, 0.25])]],
   T: [0.94, [s([0, 1], [1, 1]), s([0.5, 0], [0.5, 1])]],
@@ -89,7 +89,7 @@ const marks = (m) => {
   const tri = (...p) => ({ poly: p }), tail = (x) => ({ poly: [[x, dot], [x + dot, dot], [x + dot * 0.72, -H * 1.05], [x + dot * 0.1, -H * 1.05]] });
   const chev = (x, dir, n = 250) => { const a = dir > 0 ? x : x + n * 0.62, b = dir > 0 ? x + n * 0.62 : x; return [line(a, mid + n * 0.6, b, mid - H * 0.12), line(a, mid - n * 0.6, b, mid + H * 0.12)]; };
   return {
-    ' ': [240 + V * 0.2, []], '\u00a0': [240 + V * 0.2, []],
+    ' ': [142 + V * 0.2, []], '\u00a0': [142 + V * 0.2, []],
     '.': [dot, [r(0, 0, dot, dot)]], ',': [dot, [tail(0)]], ':': [dot, [r(0, 0, dot, dot), r(0, XH - dot - 40, dot, dot)]], ';': [dot, [tail(0), r(0, XH - dot - 40, dot, dot)]],
     '·': [dot, [r(0, mid - dot / 2, dot, dot)]], '…': [dot * 3 + 160, [r(0, 0, dot, dot), r(dot + 80, 0, dot, dot), r(2 * dot + 160, 0, dot, dot)]],
     '!': [dot, [r(0, 0, dot, dot), tri([0, CAP], [dot, CAP], [dot * 0.84, dot * 1.5], [dot * 0.16, dot * 1.5])]],
