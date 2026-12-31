@@ -64,6 +64,9 @@ Run one with `node tests/browser/race.mjs`. Three things can be changed:
 | `URL_BASE`                           | The address to test. Set it to `http://localhost:5181/` after `npm run build` and `npm run preview` to test the finished build.                  |
 | `SIZE`                               | The window size for scripts that do not set their own, such as `1920x1080`                                                                       |
 
+> [!WARNING]
+> On one AMD laptop under Linux, Chrome's Vulkan path locked up the graphics chip and took the desktop with it. Save your work before you try `gpu`.
+
 Because WebGL is the default, a green run says little about WebGPU. Open the game in a normal window as well before you rely on a rendering change.
 
 The tests talk to the game through `window.aftergrid`, described in [architecture](architecture.md#hooks-for-tests-and-tools). They pass `?fixed`, so a slow machine does not change the picture size halfway through.
