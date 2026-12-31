@@ -30,7 +30,7 @@ export const RECOVER_PENALTY = 3;
 const QUALIFYING_FIT = 1.04;
 
 /**
- * A race meeting: the player's car, seven rivals when racing (or one sparring car in free practice), the clock and
+ * A race meeting: the player's car, seven rivals when racing (or one sparring car in a time trial), the clock and
  * the rulebook. No drawing and no browser in here, so whole races run headless in tests.
  */
 export class Session {
@@ -131,6 +131,7 @@ export class Session {
   recover() {
     if (this.phase !== 'drive' || this.awaitingClassification) return;
     if (!this.repair(this.player)) { this.news.push({ kind: 'info', text: 'Traffic nearby, try again' }); return; }
+    if (this.rolling) { this.news.push({ kind: 'info', text: 'Repaired' }); return; } // the clock has not started
     this.lapTime += RECOVER_PENALTY; this.news.push({ kind: 'info', text: `Repaired, ${RECOVER_PENALTY} seconds added` });
   }
 
@@ -341,7 +342,7 @@ export class Session {
   }
   /** Final classification, also used live on the results board. */
   results(): Result[] {
-    const L = this.circuit.length, mine = this.travelled - this.lineOffset;
+    const mine = this.travelled - this.lineOffset;
     const pTime = this.raceOn && this.laps.length >= this.raceLaps ? this.laps.slice(0, this.raceLaps).reduce((a, l) => a + l.time, 0) : null;
     const pBest = this.laps.length ? Math.min(...this.laps.map((l) => l.time)) : null;
     const rows = [

@@ -73,7 +73,9 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
     const sh = sunlight(vsh), hollow = mix(mix(float(1), smoothstep(-0.06, 0.5, P.y).mul(0.62).add(0.38), step(n.y, 0.75)).mul(mix(float(1), smoothstep(0.1, 0.26, rr), wheel.mul(float(1).sub(tyre)))), float(1), hero).toVar(), deep = smoothstep(0.32, 0.2, length(P.xz.sub(vec2(0, -0.12)).div(vec2(0.8, 1.75)))).mul(step(P.y, 0.7)).mul(float(1).sub(isPart(PART.DRIVER)).sub(hero)); hollow.mulAssign(float(1).sub(deep.mul(0.55)));
     const nv = max(dot(n, V), 0.001), R = n.mul(nv.mul(2)).sub(V), fres = pow(float(1).sub(nv), 5), H = normalize(look.sun.add(V)), nh = max(dot(n, H), 0);
     const hard = clamp(body.add(glass).add(metal.mul(0.8)).add(carbon.mul(0.55)).add(suit.sub(fabric)), 0, 1), coat = hard.mul(fres.mul(0.9).add(0.045).add(glass.mul(0.16))), world = mirrorAt(R, W, 1.2).toVar();
-    const col = l.mul(lightAt(W, n, sh, hollow)).mul(mix(float(1), float(0.35), metal)).toVar(), key = look.sunCol.mul(look.sunOn).mul(sh).add(lampsAt(W).mul(sh).mul(0.6));
+    const col = l.mul(lightAt(W, n, sh, hollow)).mul(mix(float(1), float(0.35), metal)).toVar(), key = look.sunCol.mul(look.sunOn).mul(sh).add(lampsAt(W).mul(sh).mul(0.6)).toVar();
+    // from the driver's seat a low sun behind would turn every flat face into a lamp, so what is right in front of your eyes catches less of it
+    const squint = float(1).sub(look.inside.mul(smoothstep(3, 1.8, dist)).mul(0.93)); key.mulAssign(squint);
     // flakes under the lacquer give paint its wide warm sheen; the lacquer on top gives a small hard sun
     const flake = grit(P.xz.mul(5.3).add(P.y.mul(3.1))).z, sheen = pow(nh, 14).mul(body).mul(0.34).add(pow(nh, 9).mul(tyre).mul(0.05)).add(pow(nh, 20).mul(carbon).mul(mix(float(0.22), over.mul(0.4), weaveOn)));
     col.addAssign(key.mul(sheen).mul(mix(vec3(1, 1, 1), l.mul(2).add(0.2), body)).mul(mix(float(1), flake.mul(1.5).add(0.3), closer.mul(body)))); col.addAssign(key.mul(pow(nh, 420)).mul(hard).mul(7));

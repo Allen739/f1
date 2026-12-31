@@ -15,7 +15,7 @@ const REPEAT = [380, 110];
 
 /** Keyboard and gamepad, turned into the same smooth controls. Whichever was touched last is in charge. */
 export class Input {
-  readonly controls: Controls = { steer: 0, throttle: 0, brake: 0, gearUp: false, gearDown: false, boost: false }; lookBack = false; device: 'keys' | 'pad' = 'keys'; touch: TouchState = { left: false, right: false, gas: false, brake: false, boost: false };
+  readonly controls: Controls = { steer: 0, throttle: 0, brake: 0, gearUp: false, gearDown: false, boost: false }; lookBack = false; device: 'keys' | 'pad' = 'keys'; touch: TouchState = { left: false, right: false, gas: false, brake: false, boost: false, up: false, down: false };
   menuOpen = false; capture: ((button: number) => void) | null = null;
   private down = new Set<string>(); private taps = new Set<string>(); private padWas: boolean[] = []; private readonly on: (a: Action) => void; private readonly menu: (k: NavKey) => void; private readonly settings: Settings; private lastRumble = -1e9; private pad: Gamepad | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null; private held: NavKey | null = null; private nextRepeat = 0;
@@ -30,7 +30,7 @@ export class Input {
         const k: NavKey | undefined = e.code === 'Tab' ? (e.shiftKey ? 'up' : 'down') : MENU_KEYS[e.code]; if (!k) return;
         e.preventDefault(); if (!e.repeat || k === 'up' || k === 'down' || k === 'left' || k === 'right') this.menu(k); return;
       }
-      if (e.code === 'Backspace') { if (target instanceof HTMLInputElement) return; e.preventDefault(); if (e.repeat) return; this.clearRestart(); this.restartTimer = setTimeout(() => { this.restartTimer = null; on('restart'); }, HOLD_RESTART); return; }
+      if (e.code === 'Backspace') { if (target instanceof HTMLInputElement) return; e.preventDefault(); if (!e.repeat) this.holdRestart(); return; }
       const k = KEYS[e.code], a = ACTIONS[e.code]; if (!k && !a) return;
       if ((e.code === 'Enter' || e.code === 'Space') && target instanceof HTMLButtonElement) return;
       e.preventDefault(); if (e.repeat) return; this.device = 'keys'; if (k) { this.down.add(k); this.taps.add(k); } if (a) on(a);
@@ -38,6 +38,8 @@ export class Input {
     addEventListener('keyup', (e) => { if (this.menuOpen && e.code === 'Space') e.preventDefault(); const k = KEYS[e.code]; if (k) this.down.delete(k); if (e.code === 'Backspace') this.clearRestart(); });
     addEventListener('blur', () => { this.clearRestart(); this.down.clear(); this.taps.clear(); if (!this.menuOpen) this.on('pause'); });
   }
+  /** Restarting throws the race away, so the button has to be held. */
+  private holdRestart() { this.clearRestart(); this.restartTimer = setTimeout(() => { this.restartTimer = null; this.on('restart'); }, HOLD_RESTART); }
   private clearRestart() { if (this.restartTimer !== null) { clearTimeout(this.restartTimer); this.restartTimer = null; } }
   clear() { this.down.clear(); this.taps.clear(); this.clearRestart(); this.controls.boost = false; }
   /** Once per drawn frame: read the gamepad, which browsers only update between frames. */
@@ -60,7 +62,7 @@ export class Input {
     if (press[pad.camera] && !was[pad.camera]) this.on('camera');
     if (press[pad.recover] && !was[pad.recover]) this.on('recover');
     if (press[pad.aids] && !was[pad.aids]) this.on('aids');
-    if (press[pad.restart] && !was[pad.restart]) this.on('restart');
+    if (press[pad.restart] && !was[pad.restart]) this.holdRestart(); else if (!press[pad.restart] && was[pad.restart]) this.clearRestart();
     if (press[9] && !was[9]) this.on('pause');
     if (press[5] && !was[5]) this.taps.add('up'); if (press[4] && !was[4]) this.taps.add('down');
     this.lookBack = this.down.has('back') || !!press[pad.lookBack];
@@ -79,7 +81,7 @@ export class Input {
       rampKeys(c, { left: has('left') || t.left, right: has('right') || t.right, gas: has('gas') || t.gas, brake: has('brake') || t.brake }, kmh, dt, this.settings.sensitivity);
       c.boost = has('boost') || t.boost;
     }
-    c.gearUp = this.taps.has('up'); c.gearDown = this.taps.has('down'); this.taps.clear();
+    c.gearUp = this.taps.has('up') || t.up; c.gearDown = this.taps.has('down') || t.down; t.up = t.down = false; this.taps.clear();
   }
   /** Shake the gamepad: `heavy` for hits and kerbs, `light` for tyres on the edge. */
   rumble(heavy: number, light: number, now: number) {

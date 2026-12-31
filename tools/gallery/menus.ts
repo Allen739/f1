@@ -1,3 +1,4 @@
+import { keycap } from '../../src/ui/icons.ts';
 import { noUpgrades } from '../../src/physics/upgrades.ts';
 import { awardRace, defaultCareer, standings, type Career, type Reward } from '../../src/race/career.ts';
 import { PAINTS } from '../../src/race/paints.ts';
@@ -31,7 +32,7 @@ const PAGES: Record<string, ScreenName> = { 'go:season': 'season', 'go:race': 'c
 const show = (name: ScreenName) => menu.show(name, () => model);
 if (screen === 'hud') { // the race display over a race that has been running for a while, with a few things switched on by hand
   const [{ Circuit }, { Session }, { Hud }, { defaultSetup }, { Touch }] = await Promise.all([import('../../src/track/circuit.ts'), import('../../src/race/session.ts'), import('../../src/ui/hud.ts'), import('../../src/race/options.ts'), import('../../src/ui/touch.ts')]);
-  const c = new Circuit(2, venue), s = new Session(c, null), hud = new Hud(c, document.querySelector('#ui')!, LIVERIES); hud.root.classList.add('on'); menu.hide(); if (q.has('touch')) { const t = new Touch(() => {}, true); document.body.append(t.root); t.setActive(true); }
+  const c = new Circuit(2, venue), s = new Session(c, null), hud = new Hud(c, document.querySelector('#ui')!, LIVERIES); hud.root.classList.add('on'); hud.repairKey(keycap('R')); menu.hide(); if (q.has('touch')) { const t = new Touch(() => {}, true); document.body.append(t.root); t.setActive(true); }
   if (q.has('trial')) s.practice(false, false, defaultSetup()); else s.startRace(defaultSetup()); const held = { steer: 0, throttle: 1, brake: 0, gearUp: false, gearDown: false, boost: false }; for (let i = 0; i < Number(get('sec', '9')) * 60; i++) { s.step(held); if (i % 6 === 0) hud.update(s, 1, 0, 0.1); }
   if (hurt) { s.player.wings[0] = 0.4; } s.player.wake = q.has('tow') ? 1 : 0; for (let i = 0; i < 4; i++) hud.update(s, 0.8, 0.25, 0.1); if (q.has('toast')) { hud.toast({ kind: 'lap', text: '1:14.397', good: true }); hud.toast({ kind: 'info', text: 'Driving help on' }); } hud.meter(q.has('meter') ? '58 frames a second\n16.9 ms' : ''); (window as unknown as { hud: unknown }).hud = hud;
 } else if (screen === 'load') menu.progress(venue, 'Building the old town', Number(get('share', '0.62'))); else if (screen === 'fail') menu.fail('The graphics card did not answer.'); else menu.show(screen as ScreenName, () => model, q.get('at') ?? undefined);

@@ -5,7 +5,7 @@ const { abs, clamp, cos, dot, float, floor, Fn, fract, If, length, log, max, min
 
 export type Ink = {
   render(r: THREE.WebGPURenderer): void; resize(w: number, h: number, outW: number, outH: number): void; dispose(): void;
-  /** Extra stretch at speed, 0 to 1. */ speed: { value: number }; /** Flash and jolt of an impact. */ shake: { value: number }; focus: { value: THREE.Vector2 }; lens: { value: number };
+  /** Extra stretch at speed, 0 to 1. */ speed: { value: number }; /** Flash and jolt of an impact. */ shake: { value: number };
   /** Rain on the lens, 0 to 1. */ drops: { value: number };
   /** Metres at which the background starts to go soft; 0 leaves everything sharp. Used behind the menus. */ depth: { value: number };
   /** How long the shutter stays open, in sixtieths of a second. 0 turns motion blur off. */ shutter: { value: number };
@@ -24,7 +24,7 @@ export function makeInk(colour: THREE.Texture): Ink {
   const small = (name: string) => { const t = new THREE.RenderTarget(16, 16, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type: THREE.HalfFloatType }); t.texture.name = name; t.texture.colorSpace = THREE.NoColorSpace; return t; };
   const quarter = small('bloom quarter'), eighth = small('bloom eighth'), spread = small('bloom');
   const texel = uniform(new THREE.Vector2(1, 1)) as N, qTexel = uniform(new THREE.Vector2(1, 1)) as N, eTexel = uniform(new THREE.Vector2(1, 1)) as N, aspect = uniform(16 / 9) as N;
-  const speed = uniform(0) as N, flash = uniform(0) as N, focus = uniform(new THREE.Vector2(0.5, 0.45)) as N, lens = uniform(1) as N, depth = uniform(0) as N, shutter = uniform(0.75) as N, moving = uniform(0) as N;
+  const speed = uniform(0) as N, flash = uniform(0) as N, depth = uniform(0) as N, shutter = uniform(0.75) as N, moving = uniform(0) as N;
   const was = uniform(new THREE.Matrix4()) as N, fit = uniform(new THREE.Vector2(1, 1)) as N, crisp = uniform(0.08) as N, drops = uniform(0) as N;
   const pass = (body: () => N) => { const m = new THREE.NodeMaterial(); m.depthTest = m.depthWrite = false; m.fragmentNode = Fn(body)(); return m; };
   const at = (uv: N) => texture(colour, uv).level(0);
@@ -67,9 +67,9 @@ export function makeInk(colour: THREE.Texture): Ink {
     return vec4(clamp(c, 0, 1), 1);
   });
   const quad = new THREE.QuadMesh(final), eye = new THREE.Vector3(), gaze = new THREE.Quaternion(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), M = new THREE.Matrix4(); let seen = 0;
-  void select; void step; void abs; void focus;
+  void select; void step; void abs;
   return {
-    speed, shake: flash, focus, lens, depth, shutter, drops,
+    speed, shake: flash, depth, shutter, drops,
     aim(cam) {
       const now = performance.now() / 1000, dt = now - seen; cam.matrixWorld.decompose(P, Q, one); fit.value.set(1 / cam.projectionMatrix.elements[0], 1 / cam.projectionMatrix.elements[5]);
       const cut = dt <= 0 || dt > 1 || P.distanceTo(eye) / dt > CUT_SPEED || Q.angleTo(gaze) / dt > CUT_TURN; moving.value = cut || shutter.value <= 0 ? 0 : 1;

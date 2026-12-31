@@ -35,7 +35,7 @@ export const PREVIEW_SHOTS: Record<string, PreviewShot[]> = {
   ],
   'pinar-airfield': [
     { name: 'Base straight', note: 'Grid gantry, paddock garages and the timing tower beside the old runway.', at: 'start', offset: 10, cam: [165, -302, 2.2], look: [208, -280, 2.6], fov: 54 },
-    { name: 'Runway End', note: 'The fast eastern right-hander where the circuit meets the main runway.', at: 'Runway End', offset: -40, back: 11.5, side: 2.5, height: 4.4, ahead: 32, lookSide: -12, lookHeight: 3.5, fov: 52, steer: 0.26 },
+    { name: 'Runway End', note: 'The fast eastern left-hander where the circuit meets the main runway.', at: 'Runway End', offset: -40, back: 11.5, side: 2.5, height: 4.4, ahead: 32, lookSide: -12, lookHeight: 3.5, fov: 52, steer: 0.26 },
     { name: 'Cliff lighthouse', note: 'Lighthouse Turn on the cliff road, with the old harbour light above the sea.', at: 'Lighthouse Turn', offset: 20, cam: [-545, -225, 5], look: [-666, -286, 18], fov: 50 },
     { name: 'Coast Bend', note: 'The clifftop coast road sweeping back toward the airfield with the sea on the right.', at: 'Coast Bend', offset: 20, cam: [-485, -355, 5], look: [-420, -379, 2], fov: 52 },
   ],

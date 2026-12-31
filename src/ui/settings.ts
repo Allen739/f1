@@ -22,10 +22,9 @@ export const SETTINGS_KEY = 'aftergrid';
 /** Older builds saved under the working title; read it once, then save under the new key. */
 export const LEGACY_SETTINGS_KEY = 'saltline';
 export const DEFAULT_PAD: PadBindings = { lookBack: 11, camera: 3, recover: 1, aids: 2, restart: 8, boost: 10 };
-export const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→', 'Home'];
 export const PAD_ACTIONS: { key: keyof PadBindings; name: string }[] = [
   { key: 'lookBack', name: 'Look behind' }, { key: 'camera', name: 'Camera' }, { key: 'recover', name: 'Repair' },
-  { key: 'aids', name: 'Driving help' }, { key: 'restart', name: 'Restart' }, { key: 'boost', name: 'Battery boost' },
+  { key: 'aids', name: 'Driving help' }, { key: 'restart', name: 'Restart, hold' }, { key: 'boost', name: 'Battery boost' },
 ];
 
 export const defaultSettings = (): Settings => ({

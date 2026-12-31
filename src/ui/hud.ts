@@ -1,7 +1,7 @@
 import { TEAMS } from '../rivals/teams.ts';
 import { formatTime, type News, type Session } from '../race/session.ts';
 import type { Circuit } from '../track/circuit.ts';
-import { badge, icon, keycap } from './icons.ts';
+import { badge, icon } from './icons.ts';
 
 const el = (cls: string, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
 /** Text and bars that only touch the page when they change. */
@@ -17,18 +17,21 @@ export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).to
 /** What you need while driving: where you are and who is around you on the left, time on the right, the car at the bottom. */
 export class Hud {
   readonly root = el('hud no-race'); private t: Record<string, Txt> = {}; private q = (s: string) => this.root.querySelector(s) as HTMLElement; private map: { x: (v: number) => number; y: (v: number) => number };
-  private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private rivals: HTMLElement[]; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private bars: Bar[]; private mapH: number; private revClass = ''; private lampsOn = -1;
+  private rev: HTMLElement; private you: HTMLElement; private spar: HTMLElement; private rivals: HTMLElement[]; private lamps: HTMLElement[]; private tyres: HTMLElement[]; private tow: HTMLElement; private toastBox: HTMLElement; private bars: Bar[]; private revClass = ''; private lampsOn = -1;
+  private cap = '';
+  /** The key or button that repairs the car, drawn beside the damage. Empty when a touch button does it. */
+  repairKey(cap: string) { if (cap === this.cap) return; this.cap = cap; this.damageBox.querySelector('span b')!.innerHTML = cap; }
   private ersBox: HTMLElement; private ersClass = ''; private ersSay = ''; private rows: Row[]; private spotter: HTMLElement; private deltaBox: HTMLElement; private nextBox: HTMLElement; private damageBox: HTMLElement; private turn: Bar; private turnName = ''; private sectors: { el: HTMLElement; text: Txt; look: string }[];
   private fast = 0; private slow = 0; private tower = 0; private clock = 0; private toasts: Live[] = [];
 
   constructor(circuit: Circuit, parent: HTMLElement, colours: readonly Colours[]) {
     const xs = [...circuit.x], ys = [...circuit.y], x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), S = Math.min(300 / (x1 - x0), 190 / (y1 - y0)), W = (x1 - x0) * S + 20, H = (y1 - y0) * S + 20;
-    const X = (v: number) => (v - x0) * S + 10, Y = (v: number) => (y1 - v) * S + 10; this.map = { x: (v) => (X(v) / W) * 100, y: (v) => (Y(v) / H) * 100 }; this.mapH = H;
+    const X = (v: number) => (v - x0) * S + 10, Y = (v: number) => (y1 - v) * S + 10; this.map = { x: (v) => (X(v) / W) * 100, y: (v) => (Y(v) / H) * 100 }; 
     let d = ''; for (let i = 0; i < circuit.n; i += 2) d += `${d ? 'L' : 'M'}${X(xs[i]).toFixed(1)} ${Y(ys[i]).toFixed(1)}`; const sx = X(circuit.x[0]), sy = Y(circuit.y[0]);
     this.root.innerHTML = `
       <div class="tl"><div class="place box"><div class="pos"><b data-t="pos">1</b></div><div class="lap"><span data-t="lapLabel">Lap</span><b data-t="lap">1</b></div></div>
         <div class="tower box" aria-hidden="true">${TEAMS.map((t, i) => `<div class="${i === 0 ? 'me' : ''}"><b></b><i>${badge(i, colours[i])}</i><span>${t.name}</span><u></u><em></em></div>`).join('')}</div></div>
-      <div class="tr"><div class="box timing"><div class="clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="sectors" aria-hidden="true"><div></div><div></div><div></div></div><div class="times"><i>Best</i><em data-t="best">${NONE}</em><i>Last</i><em data-t="last">${NONE}</em></div></div><div class="delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="box damage none" role="status">${icon('damage')}<p data-t="damage"></p><span>${keycap('R')}Repair, 3 s</span></div></div>
+      <div class="tr"><div class="box timing"><div class="clock" data-t="clock" role="timer" aria-label="Lap time">0:00.000</div><div class="sectors" aria-hidden="true"><div></div><div></div><div></div></div><div class="times"><i>Best</i><em data-t="best">${NONE}</em><i>Last</i><em data-t="last">${NONE}</em></div></div><div class="delta" data-t="delta"></div><div class="box gap" data-t="gap"></div><div class="box damage none" role="status">${icon('damage')}<p data-t="damage"></p><span><b></b>Repair, 3 s</span></div></div>
       <div class="bl"><svg viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}" aria-hidden="true"><path d="${d}Z" class="edge"/><path d="${d}Z" class="road"/><path d="M${sx} ${sy - 7}V${sy + 7}" class="line"/></svg>${'<div class="dot rival" aria-hidden="true"></div>'.repeat(7)}<div class="dot spar"></div><div class="dot you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12L4 21l4-9-4-9z"/></svg></div></div>
       <div class="br"><div class="tyres" role="group" aria-label="Tyre temperatures"><svg viewBox="0 0 40 78" aria-hidden="true"><path d="M8 3h24v5H8zM17.5 8h5l1.500 14 5 6v22l-4 8h-10l-4-8V28l5-6zM10 66h20v8H10zM19 58h2v8h-2z"/></svg>${'<i></i>'.repeat(4)}</div><div class="box dash"><div class="revs"><i></i></div><div class="gear" data-t="gear">N</div><div class="speed"><b data-t="kmh">0</b><span>km/h</span></div><div class="ers" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Battery 100 percent">${icon('battery')}<s><i></i></s><em data-t="charge">100</em></div><div class="pedals"><s title="Throttle"><i class="th"></i></s><s title="Brake"><i class="bk"></i></s></div></div></div>
       <div class="spotter" aria-hidden="true"><i></i><i></i></div><div class="box next-turn none"><i>${icon('corner')}</i><b data-t="next"></b><em data-t="metres"></em><s><i></i></s></div>
@@ -64,7 +67,7 @@ export class Hud {
     const set = s.sectors.length ? s.sectors : last?.sectors ?? [], live = s.sectors.length || !last ? s.sectors.length : -1; this.sectors.forEach((q, i) => { const v = set[i], own = s.ownSectors[i], look = v === undefined ? (i === live && driving ? 'live' : '') : v <= s.allSectors[i] + 1e-6 ? 'best' : v <= own + 1e-6 ? 'good' : 'slow'; q.text.set(v === undefined ? '–' : v.toFixed(1)); if (look !== q.look) q.el.className = q.look = look; });
     const d = s.delta; this.t.delta.set(d === null ? '' : `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); this.deltaBox.classList.toggle('good', d !== null && d <= 0); this.deltaBox.classList.toggle('none', d === null);
     const showSpar = s.sparOn && !s.raceOn && driving; this.t.gap.set(s.awaitingClassification ? 'Checking penalties' : showSpar ? `Practice car ${Math.abs(s.gap).toFixed(0)} m ${s.gap >= 0 ? 'ahead' : 'behind'}` : '');
-    const { frontDamage, rearDamage } = p, notes = p.faults.map(sentence); if (!notes.length && p.damage > 0.03) notes.push(`${frontDamage >= rearDamage ? 'Front' : 'Rear'} damage ${Math.round(Math.max(frontDamage, rearDamage) * 100)}%`);
+    const { frontDamage, rearDamage } = p, notes = p.faults.map(sentence); if (!notes.length && p.damage > 0.03) notes.push(`${frontDamage >= rearDamage ? 'Front' : 'Rear'} wing ${Math.round((1 - Math.max(frontDamage, rearDamage)) * 100)}%`);
     this.t.damage.set(notes.join(', ')); this.damageBox.classList.toggle('none', !notes.length);
     const charge = Math.round(p.ers * 100); this.t.charge.set(String(charge)); const say = `Battery ${charge} percent${ers === 'deploy' ? ', in use' : ers === 'low' ? ', low' : ''}`; if (say !== this.ersSay) { this.ersSay = say; this.ersBox.setAttribute('aria-valuenow', String(charge)); this.ersBox.setAttribute('aria-valuetext', say); }
     this.tower += 0.09; if (s.raceOn && (this.tower > 0.3 || !driving)) {

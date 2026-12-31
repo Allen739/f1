@@ -74,7 +74,7 @@ export class Menu {
     const back = name !== 'home';
     if (same && this.root.querySelector('.wall')) { patch(this.root.querySelector('.wall .inner')!, p.wall); patch(this.root.querySelector('.view')!, p.view ?? ''); patch(this.root.querySelector('.hints')!, keyHints(m.device, back, name === 'options')); }
     else this.root.innerHTML = `<div class="photo"></div><div class="scrim"></div><div class="view">${p.view ?? ''}</div><div class="wall"><div class="inner">${p.wall}</div></div><header class="bar"></header><footer class="foot"><p class="about" aria-live="polite"></p><div class="hints" aria-hidden="true">${keyHints(m.device, back, name === 'options')}</div></footer><i class="cross a"></i><i class="cross b"></i>`;
-    patch(this.root.querySelector('.bar')!, statusBar(m));
+    patch(this.root.querySelector('.bar')!, statusBar(m, back));
     this.picture(p);
     const want = focus ?? (same ? had : p.first), el = (want && this.find(want)) || (p.first && this.find(p.first)) || this.items()[0]; el?.focus({ preventScroll: true }); if (el && document.activeElement === el) this.selected(el); this.place(same);
   }

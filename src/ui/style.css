@@ -129,6 +129,9 @@ body.touch .touchpad { display: block; }
 .ters { --ts: clamp(52px, 17vmin, 112px); position: absolute; right: max(3vw, env(safe-area-inset-right)); bottom: calc(max(3vh, env(safe-area-inset-bottom)) + var(--ts) * 1.5); }
 .ters button { width: calc(var(--ts) * 1.02); height: calc(var(--ts) * .62); font-size: calc(var(--ts) * .24); border-radius: calc(var(--u) * 1.8); background: #12061fd1; box-shadow: inset 0 0 0 1px #bf7aff80; color: var(--purple); grid-auto-flow: column; } .ters .icon { width: 2.2em; height: 2.2em; }
 .ters button.down { background: var(--purple); color: #000; }
+/* change gear yourself: two buttons above the steering, only while automatic gears are off */
+.tgears { --ts: clamp(52px, 17vmin, 112px); position: absolute; left: max(3vw, env(safe-area-inset-left)); bottom: calc(max(3vh, env(safe-area-inset-bottom)) + var(--ts) * 1.2); display: none; gap: calc(var(--ts) * .18); } .touchpad.manual .tgears { display: flex; }
+.tgears button { width: var(--ts); height: calc(var(--ts) * .62); font-size: calc(var(--ts) * .42); border-radius: calc(var(--u) * 1.8); } .tgears button:active { background: #fff; color: #000; transform: scale(.96); }
 .tmini { position: absolute; left: max(3vw, env(safe-area-inset-left)); top: calc(var(--u) * 11.2); display: flex; gap: 6px; }
 .tmini button { width: 44px; height: 44px; font-size: 16px; border-radius: 10px; }
 body.touch { --u: min(1.5vh, .8vw); }

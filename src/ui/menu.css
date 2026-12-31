@@ -24,6 +24,8 @@
 /* ---- the ruled frame */
 .bar { position: absolute; inset: 0 0 auto; height: var(--bar); box-sizing: border-box; display: flex; align-items: stretch; background: #000; border-bottom: 1px solid var(--line); }
 .bar .logo { width: var(--col); box-sizing: border-box; padding-left: var(--edge); display: flex; align-items: center; gap: calc(var(--m) * 1.25); font: italic 900 calc(var(--m) * 2.6)/1 var(--display); letter-spacing: -.005em; border-right: 1px solid var(--line); }
+.menu .return { margin-left: auto; margin-right: calc(var(--m) * 1.5); display: flex; align-items: center; gap: calc(var(--m) * .5); height: calc(var(--m) * 4.4); padding: 0 calc(var(--m) * 1.5) 0 calc(var(--m) * .9); border: 0; border-radius: calc(var(--m) * .6); background: none; color: var(--dim); font: 600 var(--t-label)/1 var(--text); letter-spacing: 0; cursor: pointer; transition: color .15s, background-color .15s, transform .16s var(--out); }
+@media (hover: hover) { .menu .return:hover { color: #fff; background: #ffffff14; } } .menu .return:active { transform: scale(.97); }
 .bar .mark { width: calc(var(--m) * 2.65); height: calc(var(--m) * 2.4); }
 .bar dl { flex: 1; display: flex; justify-content: flex-end; }
 .bar dl div { display: flex; align-items: center; gap: calc(var(--m) * .9); padding: 0 calc(var(--m) * 2.25); border-left: 1px solid var(--line); white-space: nowrap; }

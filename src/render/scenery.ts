@@ -83,7 +83,7 @@ function trackKit(circuit: Circuit, g: Builder, r: () => number, fans: Fan[], li
 export function buildStadium(circuit: Circuit): City {
   const g = new Builder(130), farG = new Builder(), r = rng(29), fans: Fan[] = [], lights: Lamp[] = [], calm = (i: number) => Math.abs(circuit.k[i]) < 0.009;
   const kit = trackKit(circuit, g, r, fans, lights, { apron: { role: R.ACC3, ink: R.HULL, straight: 0, corner: 1, cornerRole: R.ACC1, cornerInk: R.HULL }, band: R.ACC1, pads: [R.ACC1, R.HULL], wire: () => true, boards: (i) => calm(i) && i % 24 < 16 && i > 8, masts: 40, mast: () => true, signs: [[0, R.ACC1, R.HULL], [5, R.CARBON, R.HULL], [1, R.HULL, R.ACC3], [6, R.ACC2, R.CARBON], [2, R.ACC3, R.HULL], [7, R.HULL, R.CARBON], [3, R.CARBON, R.ACC2], [4, R.HULL, R.ACC1]] });
-  const { NS, HALF, WALL, D, S, P, nearest, addFan, flagAt, glow } = kit;
+  const { NS, WALL, D, P, nearest, addFan, flagAt, glow } = kit;
   const BASE = 5.2, cx = -20, cy = -55;
   const wob = (x: number, y: number) => Math.sin(x * 0.021 + y * 0.019) * 0.5 + Math.sin(x * 0.011 - y * 0.033 + 1.7) * 0.5;
   function inStadium(x: number, y: number) { return Math.abs(x - cx) < 150 && Math.abs(y - cy) < 112; }
@@ -295,7 +295,7 @@ export function buildStadium(circuit: Circuit): City {
 export function buildAirfield(circuit: Circuit): City {
   const g = new Builder(130), farG = new Builder(), r = rng(53), fans: Fan[] = [], lights: Lamp[] = [], calm = (i: number) => Math.abs(circuit.k[i]) < 0.009;
   const kit = trackKit(circuit, g, r, fans, lights, { apron: { role: R.ROAD, ink: R.ACC2, straight: 0, corner: 3, cornerRole: R.ACC3, cornerInk: R.ACC2 }, band: R.ACC2, pads: [R.ACC3, R.ACC2], wire: (i, side) => (Math.floor(i / 60) + (side > 0 ? 1 : 0)) % 2 === 0, boards: (i) => calm(i) && i % 32 < 16 && i > 8, masts: 44, mast: () => true, signs: [[0, R.ACC1, R.HULL], [5, R.CARBON, R.HULL], [1, R.HULL, R.ACC3], [6, R.ACC2, R.CARBON], [2, R.ACC3, R.HULL], [7, R.HULL, R.CARBON], [3, R.CARBON, R.ACC2], [4, R.HULL, R.ACC1]] });
-  const { NS, HALF, WALL, D, S, P, nearest, addFan, flagAt, glow } = kit;
+  const { NS, WALL, D, S, P, nearest, addFan, flagAt, glow } = kit;
   const BASE = 4.1;
   const wob = (x: number, y: number) => Math.sin(x * 0.024 + y * 0.016) * 0.5 + Math.sin(x * 0.014 - y * 0.037 + 1.3) * 0.5;
   // Land is a broad coastal shelf; the sea lies south and west beyond the dunes.
@@ -470,7 +470,7 @@ export function buildAirfield(circuit: Circuit): City {
     const wing = (side: number) => {
       const span = (lx: number) => side * lx;
       const section = (lx: number, y0: number, sweep: number, chord: number) => {
-        const thick = 0.22 * (1 - lx / 17), z0 = 1.8 - sweep;
+        const z0 = 1.8 - sweep;
         return [[span(lx), y0 + 0.26, z0], [span(lx), y0 + 0.02, z0 + chord], [span(lx), y0 - 0.16, z0 + chord], [span(lx), y0 - 0.16, z0]] as V3[];
       };
       const A = section(1.5, 4.75, 0, 5.8), B = section(9.5, 5.25, 1.2, 4.0), C = section(16.2, 5.8, 2.6, 2.2);

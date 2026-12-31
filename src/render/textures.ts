@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { clamp, rng } from '../core/maths.ts';
 import type { Lamp } from './trackside.ts';
 
-// Every texture in the game is made here from numbers, or baked by tools/sky.mjs. None is downloaded from anywhere.
+// Every texture in the game is made here from numbers, or baked by tools/make/sky.mjs. None is downloaded from anywhere.
 
 const finish = (t: THREE.Texture, repeat = true, anisotropy = 4) => {
   t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;

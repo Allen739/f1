@@ -116,6 +116,9 @@ export class Stage {
 
   setQuality(q: Quality) {
     this.quality = q;
+    if (this.sunMaps.length && this.sunMaps[0].width !== q.shadow) { // a new size means two new maps; pretend the car has jumped, so the next frame fills one
+      const old = this.sunMaps; this.sunMaps = [this.depthTarget(q.shadow), this.depthTarget(q.shadow)]; look.texel.value = 1 / q.shadow; this.front = 0; this.share = -1; this.centre.set(1e9, 0, 0); this.useShadow(this.sunMaps[1].depthTexture!); old.forEach((m) => m.dispose());
+    }
     this.resize(this.width, this.height, this.scale);
   }
   resize(w: number, h: number, scale = this.scale) {

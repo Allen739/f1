@@ -65,7 +65,7 @@ test('qualifying: a rolling start, one timed lap, and a grid place earned on tim
 });
 
 test('wet road: less grip, longer braking, and rivals slow down for it', () => {
-  assert.equal(wetGrip(0), 1); assert.ok(wetGrip(1) < 0.86 && wetGrip(1) > 0.7); assert.ok(wetGrip(1, 1) < wetGrip(1, 0), 'painted kerbs are worst');
+  assert.equal(wetGrip(0), 1); assert.ok(wetGrip(1) < 0.86 && wetGrip(1) > 0.7); assert.ok(wetGrip(1, true) < wetGrip(1, false), 'painted kerbs are worst');
   const stop = (wet: number) => { const c = new Car(short); c.wet = wet; c.place(30, 0, 60); const from = c.pose.x; let m = 0; for (let i = 0; i < 1200 && c.speed > 5; i++) { c.step({ steer: 0, throttle: 0, brake: 1 }, AIDS_ON); m += c.speed * STEP; } void from; return m; }; assert.ok(stop(1) > stop(0) * 1.06, `${stop(1)} against ${stop(0)}`);
   const lap = (weather: 'Dry' | 'Wet') => { const s = new Session(short); s.startRace({ weather, laps: 1 }); race(s, 100); s.settle(); return s.results().find((r) => r.team === 1)!.time!; }; const dry = lap('Dry'), wet = lap('Wet'); assert.ok(wet > dry * 1.05 && wet < dry * 1.3, `dry ${dry}, wet ${wet}`);
   const later = new Session(short); later.startRace({ weather: 'Changeable', laps: 1 }); assert.equal(later.wet, 0); race(later, 100); assert.ok(later.wet > 0.9, 'the rain arrives before the flag');

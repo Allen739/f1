@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { clamp, lerp, rng, smooth } from '../core/maths.ts';
+import { lerp, rng, smooth } from '../core/maths.ts';
 import type { Circuit } from '../track/circuit.ts';
 import { START_X } from '../track/circuit.ts';
 import { cypressTree, hedge, hills, palmTree, planting, stonePine, tree, tuft } from './flora.ts';
@@ -18,7 +18,7 @@ export type City = { near: Part[]; far: Part[]; fans: Fan[]; /** Everything that
 const boardUV = (i: number): [number, number][] => { const a = 1 - (i + 1) / LETTER_ROWS, b = 1 - i / LETTER_ROWS; return [[0, a], [0.25, a], [0.25, b], [0, b]]; };
 
 /**
- * Port Maren, draft version: scenery for judging speed and handling. The road, kerbs and walls come straight from
+ * Port Maren. The road, kerbs and walls come straight from
  * the circuit the physics uses, so what you see is what you hit.
  */
 export function buildCity(circuit: Circuit): City {
@@ -30,7 +30,7 @@ export function buildCity(circuit: Circuit): City {
 }
 
 function buildHarbour(circuit: Circuit): City {
-  const NS = circuit.n, HALF = circuit.half, WALL = circuit.wall, D = circuit.step, glow = { flag: FLAG.GLOW };
+  const NS = circuit.n, WALL = circuit.wall, D = circuit.step, glow = { flag: FLAG.GLOW };
   const S = Array.from({ length: NS }, (_, i) => ({ s: i * D, x: circuit.x[i], y: circuit.y[i], h: circuit.h[i], tx: circuit.tx[i], ty: circuit.ty[i], k: circuit.k[i], tunnel: !!circuit.tunnel[i] }));
   const COARSE = Array.from({ length: Math.ceil(NS / 10) }, (_, i) => i * 10);
   /** Closest centre-line sample: every tenth sample first, then the neighbours of the good ones. */

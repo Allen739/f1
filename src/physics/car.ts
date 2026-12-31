@@ -22,9 +22,6 @@ export const wetGrip = (wet: number, kerb = false) => 1 - (kerb ? 0.36 : 0.2) * 
 /** Fixed physics step. The game never passes anything else. */
 export const STEP = 1 / 120;
 /** Battery boost: the standard car's figures live in params.ts; the battery is a 0..1 charge that refills off throttle. */
-export const ERS_POWER = CAR.ersPower;
-export const ERS_DRAIN = CAR.ersDrain;
-export const ERS_REGEN_BRAKE = CAR.ersRegen;
 export const ERS_REGEN_COAST = 0.08;
 export const ERS_HARVEST = 0.025;
 
@@ -77,7 +74,7 @@ export class Car {
     if (p.rearWing) f.push('REAR WING GONE');
     if (p.nose) f.push('NOSE GONE');
     if (p.cover) f.push('ENGINE COVER GONE');
-    if (this.engine >= 1) f.push('ENGINE FAILED'); else if (this.engine >= 0.5) f.push(`ENGINE ${Math.round(this.engine * 100)}%`);
+    if (this.engine >= 1) f.push('ENGINE FAILED'); else if (this.engine >= 0.5) f.push(`ENGINE ${Math.round((1 - this.engine) * 100)}%`);
     if (this.cooling >= 0.45) f.push('COOLANT LEAK');
     if (this.gearbox >= 0.55) f.push('GEARBOX');
     return f;
@@ -115,7 +112,7 @@ export class Car {
     if (!this.warned.cooling && this.cooling >= 0.45) { this.warned.cooling = true; ev.push({ kind: 'cooling', text: 'Coolant leak, engine overheating', severe: true }); }
     if (!this.warned.engine && this.engine >= 0.6) { this.warned.engine = true; ev.push({ kind: 'engine', text: 'Engine smoking, power down', severe: true }); }
     if (!this.warned.gearbox && this.gearbox >= 0.55) { this.warned.gearbox = true; ev.push({ kind: 'gearbox', text: 'Gearbox trouble, slow shifts', severe: false }); }
-    if (!this.warned.dead && this.engine >= 1) { this.warned.dead = true; ev.push({ kind: 'engine', text: 'Engine failure, press R to repair', severe: true }); }
+    if (!this.warned.dead && this.engine >= 1) { this.warned.dead = true; ev.push({ kind: 'engine', text: 'Engine failure', severe: true }); }
     const asym = (w[0] + w[2]) - (w[1] + w[3]);
     this.pull = Math.sign(asym) * Math.max(0, Math.abs(asym) - 0.06) * 0.022;
   }

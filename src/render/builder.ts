@@ -18,7 +18,7 @@ class Chunk {
  * cannot see. Vertices are packed small: 28 bytes each instead of the usual 48.
  */
 export class Builder {
-  private chunks = new Map<string, Chunk>(); private m = new THREE.Matrix4(); private stack: THREE.Matrix4[] = []; private v = new THREE.Vector3(); private n3 = new THREE.Matrix3(); private dirty = true;
+  private chunks = new Map<string, Chunk>(); private m = new THREE.Matrix4(); private stack: THREE.Matrix4[] = []; private n3 = new THREE.Matrix3(); private dirty = true;
   readonly cell: number;
   /** While true, shapes are filed as fine detail: too small to see from afar, so they are only drawn nearby. */ small = false;
   constructor(cell = Infinity) { this.cell = cell; }

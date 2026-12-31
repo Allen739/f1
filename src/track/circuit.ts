@@ -1,12 +1,8 @@
 // Track geometry generated from a venue's corner list. Map axes: x = east, y = north, h = height above the sea, in metres.
 // Pure data and maths: no Three.js here.
-import { DEFAULT_VENUE_ID, PORT_MAREN, venueById, type Corner, type Venue } from './venues.ts';
+import { DEFAULT_VENUE_ID, PORT_MAREN, venueById, type Venue } from './venues.ts';
 export type { Corner, Venue } from './venues.ts';
 
-/** Each entry is a street corner: two straights meeting at (x, y), rounded to radius r. */
-export const CORNERS: Corner[] = PORT_MAREN.corners;
-/** Half the width of the racing surface, and the distance from the centre line to the walls. */
-export const HALF_WIDTH = PORT_MAREN.half, WALL = PORT_MAREN.wall;
 export const START_X = PORT_MAREN.start.x;
 
 export class Circuit {

@@ -6,7 +6,7 @@ export type Ground = (typeof Ground)[keyof typeof Ground];
 export type Contact = { s: number; lat: number; index: number; h: number; tx: number; ty: number; slope: number; grip: number; kind: Ground; rough: number };
 export const makeContact = (): Contact => ({ s: 0, lat: 0, index: -1, h: 0, tx: 1, ty: 0, slope: 0, grip: 1, kind: Ground.Road, rough: 0 });
 
-/** Kerb cross-section: a ramp with ridges you can feel. Used by both the physics and the drawn mesh. */
+/** Kerb cross-section: a ramp with ridges you can feel. The drawn kerb is a smooth ramp over the same width; only the physics needs the ridges. */
 export const KERB_WIDTH = 1.45;
 export function kerbHeight(over: number, s: number, strength: number) {
   if (over <= 0 || strength <= 0) return 0;

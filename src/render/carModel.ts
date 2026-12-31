@@ -44,7 +44,7 @@ export function buildCar(design = 0) {
   body([[-1.12, 0.09, 0.2, 0.27, 2.6], [-0.95, 0.13, 0.17, 0.33, 2.8], [-0.72, 0.146, 0.17, 0.37, 2.88]], () => B, [B, null]);
   o = { seed: 0.1, flag: PART.BODY };
   body([[-0.72, 0.146, 0.17, 0.37, 2.88], [-0.4, 0.17, 0.17, 0.43, 3], [0.2, 0.215, 0.15, 0.53, 3.2], [0.8, 0.27, 0.1, 0.61, 3.4], [1.3, 0.33, 0.07, 0.655, 3.6], [2.2, 0.36, 0.06, 0.66, 3.4]],
-    (s, up) => up > 0.93 && design !== 2 ? B : up < -0.5 ? K : design === 1 && s > 0.5 ? B : A, [B, A]);
+    (s, up) => up > 0.93 && s > 1.2 ? C : up > 0.93 && design !== 2 ? B : up < -0.5 ? K : design === 1 && s > 0.5 ? B : A, [B, A]);
   // cockpit opening with a padded rim, dipped tub and headrest
   const lip: V3[] = Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return [Math.cos(a) * 0.235, 0.672, Z(1.78) + Math.sin(a) * 0.47]; });
   lip.forEach((p, i) => g.tri([0, 0.64, Z(1.78)], lip[(i + 1) % 14], p, K, o));
@@ -76,7 +76,7 @@ export function buildCar(design = 0) {
   const halo: V3[] = []; for (let i = 0; i <= 16; i++) { const a = (i / 16) * Math.PI; halo.push([Math.cos(a) * 0.31, 0.9 - 0.07 * Math.max(0, 1 - Math.sin(a) * 1.4), Z(1.98) - Math.sin(a) * 0.72]); }
   g.tube([[0.27, 0.72, Z(2.25)], ...halo, [-0.27, 0.72, Z(2.25)]], 0.034, K, 8, o); for (let k = 3; k < 13; k++) { const a = halo[k], b = halo[k + 1], out = (p: V3): V3 => [p[0] * 1.13, p[1] + 0.022, p[2] - 0.05]; g.quad(a, b, out(b), out(a), K, o); g.quad([a[0], a[1] + 0.034, a[2]], [b[0], b[1] + 0.034, b[2]], out(b), out(a), k > 5 && k < 10 ? B : K, o); }
   g.tube([[0, 0.9, Z(1.27)], [0, 0.78, Z(1.18)], [0, 0.6, Z(1.1)]], 0.02, K, 6, o);
-  g.box(0, 0.9, Z(1.28), 0.075, 0.05, 0.2, K, o);
+  g.box(0, 0.882, Z(1.28), 0.06, 0.028, 0.16, K, o);
   // airbox and engine cover (detachable)
   o = { seed: 0.1, flag: PART.COVER };
   body([[2.18, 0.135, 0.66, 0.985, 2.6], [2.35, 0.165, 0.5, 1.0, 2.6], [2.75, 0.19, 0.3, 0.93, 2.5], [3.2, 0.175, 0.2, 0.78, 2.4], [3.7, 0.12, 0.18, 0.58, 2.3], [4.12, 0.075, 0.22, 0.42, 2.2]],
@@ -121,7 +121,8 @@ export function buildCar(design = 0) {
     // rounded mirror housings with a flat glass face and twin stalks; bargeboards below
     const mopt = { seed: 0.1, flag: x < 0 ? PART.MIRROR_L : PART.MIRROR_R };
     g.blob(x * 0.5, 0.686, Z(1.32), 0.096, 0.05, 0.062, B, 10, 4, mopt);
-    g.quad([x * 0.415, 0.662, Z(1.352)], [x * 0.585, 0.662, Z(1.352)], [x * 0.578, 0.706, Z(1.352)], [x * 0.422, 0.706, Z(1.352)], ROLE.GLASS, mopt);
+    g.box(x * 0.5, 0.657, Z(1.374), 0.158, 0.058, 0.02, K, mopt);
+    g.quad([x * 0.5 - 0.074, 0.662, Z(1.3855)], [x * 0.5 + 0.074, 0.662, Z(1.3855)], [x * 0.5 + 0.074, 0.71, Z(1.3855)], [x * 0.5 - 0.074, 0.71, Z(1.3855)], ROLE.GLASS, mopt);
     g.box(x * 0.5, 0.646, Z(1.32), 0.14, 0.012, 0.05, C, mopt);
     g.tube([[x * 0.33, 0.62, Z(1.36)], [x * 0.45, 0.672, Z(1.33)]], 0.011, K, 4, mopt);
     g.tube([[x * 0.34, 0.655, Z(1.38)], [x * 0.46, 0.684, Z(1.34)]], 0.008, K, 4, mopt);

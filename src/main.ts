@@ -5,7 +5,7 @@ import { clamp, lerp, lerpAngle, smooth } from './core/maths.ts';
 import { PART_KEYS, STEP, type Car, type Pose } from './physics/car.ts';
 import { specFor, type UpgradeKey } from './physics/upgrades.ts';
 import { loadBest, saveBest } from './race/best.ts';
-import { awardRace, buyUpgrade, CAREER_KEY, LEGACY_CAREER_KEY, defaultCareer, nextSeason, parseCareer, PRIZE_SCALE, serialiseCareer, standings, type Career, type Reward } from './race/career.ts';
+import { awardRace, buyUpgrade, CAREER_KEY, LEGACY_CAREER_KEY, nextSeason, parseCareer, PRIZE_SCALE, serialiseCareer, standings, type Career, type Reward } from './race/career.ts';
 import { COMPANIES, DAMAGES, defaultSetup, DIFFICULTIES, LAPS, LIGHTS, WEATHERS, type Light, type RaceSetup } from './race/options.ts';
 import { PAINTS, paintOpen, type Paint } from './race/paints.ts';
 import { CALENDAR, rivalEdge, UNQUALIFIED_SLOT } from './race/season.ts';
@@ -23,6 +23,7 @@ import { Circuit } from './track/circuit.ts';
 import { isVenueId, VENUES } from './track/venues.ts';
 import { Ground } from './track/surface.ts';
 import { Hud, sentence } from './ui/hud.ts';
+import { keycap, padcap } from './ui/icons.ts';
 import { Input, type Action } from './ui/input.ts';
 import { accent } from './ui/accent.ts';
 import { Menu, type MenuModel } from './ui/menu.ts';
@@ -65,7 +66,7 @@ function bestAt(id: string) {
   if (!bests.has(id)) { const best = id === circuit.venue.id ? session.allTime : stored((st) => loadBest(st, id, new Circuit(2, id).length))?.lap; bests.set(id, best ? formatTime(best.time) : null); }
   return bests.get(id)!;
 }
-function applySettings() { session.aids = { ...settings.aids }; rig.baseFov = settings.fov; rig.view = settings.view; sound.setMuted(!settings.sound); sound.setLevels(settings.volume, settings.engineVolume, settings.effectsVolume); saveSettings(settings); }
+function applySettings() { session.aids = { ...settings.aids }; touch.setGears(!settings.aids.autoGears); rig.baseFov = settings.fov; rig.view = settings.view; sound.setMuted(!settings.sound); sound.setLevels(settings.volume, settings.engineVolume, settings.effectsVolume); saveSettings(settings); }
 /** Dress the car in a paint scheme: the 3D car, the race display and the menus all read these colours. */
 function dress(id: string) { paint = id; const { colours: c, pattern } = PAINTS.find((p) => p.id === id)!; LIVERIES[0] = c; PATTERNS[0] = pattern; TEAMS[0].colour = c[0]; hud?.paint(c); moodStep = -1; accent(c); }
 
@@ -132,7 +133,7 @@ function use(k: string, dir: number) {
   if (verb === 'wear') { wear(PAINTS.find((p) => p.id === what)!); return; }
   if (verb === 'bind') {
     const which = what as keyof PadBindings; sound.ui(); capturing = which; render(k);
-    input.capture = (btn) => { if (btn !== 0 && btn !== 9) { settings.pad[which] = btn; saveSettings(settings); } stopCapture(); }; return; // A and Start stay with the menus
+    input.capture = (btn) => { if (btn !== 0 && btn !== 9) { const other = (Object.keys(settings.pad) as (keyof PadBindings)[]).find((o) => o !== which && settings.pad[o] === btn); if (other) settings.pad[other] = settings.pad[which]; settings.pad[which] = btn; saveSettings(settings); } stopCapture(); }; return; // A and Start stay with the menus
   }
   if (k in LEVELS) { const key = k as keyof typeof LEVELS, [lo, hi, by] = LEVELS[key]; settings[key] = clamp(Math.round((settings[key] + by * (dir || 1)) / by) * by, lo, hi); applySettings(); done(); return; }
   if (k in AIDS) { const a = AIDS[k as keyof typeof AIDS]; settings.aids = { ...settings.aids, [a]: !settings.aids[a] }; applySettings(); done(); return; }
@@ -280,7 +281,7 @@ function drainEvents(c: Car, team: number) {
       fx.sparks(ix, P.h + 0.3, -iy, wx, -wy, 8, time);
       if (team === 0) sound.cue('break');
     } else if (ev.severe && team === 0) sound.cue('warn');
-    if (team === 0) hud.toast({ kind: 'info', text: ev.text });
+    if (team === 0) hud.toast({ kind: 'info', text: ev.kind === 'engine' && ev.text.includes('failure') ? `${ev.text}, repair it to carry on` : ev.text });
     else if (ev.severe && racer && ((ev.kind === 'engine' && ev.text.includes('failure')) || ev.kind === 'nose' || ev.kind === 'rearWing')) session.news.push({ kind: 'info', text: `${racer.name}: ${ev.text.toLowerCase()}` });
   }
 }
@@ -361,7 +362,7 @@ function frame(dt: number, draw = true) {
   stage.ink.speed.value = posing || touring || settings.view === 'tv' ? 0 : smooth(45, 80, v) * 0.78 + clamp(session.player.wake) * 0.32 * smooth(35, 62, v);
   look.rush.value = posing || touring ? 0 : v; stage.ink.depth.value = posing && !touring ? 8.5 : 0; stage.ink.shutter.value = posing || touring || reducedMotion.matches ? 0 : 0.75;
   fx.fragments.draw(); stage.ink.drops.value = still || settings.view === 'tv' && !posing ? 0 : look.wet.value * (posing || touring ? 0.35 : 1) * (1 - rain.roof.value);
-  const cam = stage.camera, wide = cam.aspect > 1; let lens = 1;
+  const cam = stage.camera, wide = cam.aspect > 1;
   if (touring && pv) {
     const fov = cam.aspect < 1.2 ? Math.min(92, (pv.fov * 1.12) / Math.max(0.62, cam.aspect)) : pv.fov;
     cam.position.set(pv.camX, pv.camH, -pv.camY); cam.up.set(0, 1, 0); cam.lookAt(pv.lookX, pv.lookH, -pv.lookY); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -374,12 +375,13 @@ function frame(dt: number, draw = true) {
   } else {
     stage.driver(null); showroom.ready = false; rig.update(cam, session.player, p, time, running ? dt : 0, input.lookBack);
     if (!running && wide) cam.rotateY(Math.atan(0.3 * cam.aspect * Math.tan((cam.fov * Math.PI) / 360))); // beside the wall of choices, not behind it
-    if (settings.view === 'tv') { eye.set(p.x, p.h, -p.y); lens = Math.min(1, Math.tan((cam.fov * Math.PI) / 360) / 0.577); } else eye.copy(cam.position);
+    if (settings.view === 'tv') eye.set(p.x, p.h, -p.y); else eye.copy(cam.position);
   }
-  probeState.camera?.(cam); stage.ink.lens.value = lens; cam.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); if (touring) ahead.multiplyScalar(0.5); else if (posing) ahead.multiplyScalar(0.12); else if (settings.view === 'tv') ahead.multiplyScalar(0.3);
+  probeState.camera?.(cam); cam.getWorldDirection(ahead); ahead.y = 0; ahead.normalize(); if (touring) ahead.multiplyScalar(0.5); else if (posing) ahead.multiplyScalar(0.12); else if (settings.view === 'tv') ahead.multiplyScalar(0.3);
   rain.update(running || touring || posing ? dt : 0, look.wet.value, !touring && !posing && circuit.tunnel[session.player.centre.index] === 1); stage.render(eye, ahead);
 
   const c = auto ? session.pilot.out : input.controls, me = session.player;
+  hud.repairKey(device === 'touch' ? '' : input.device === 'pad' ? padcap(settings.pad.recover) : keycap('R'));
   hud.update(session, c.throttle, c.brake, running ? dt : 0);
   sound.update({
     rpm: session.phase === 'grid' ? session.revs : me.rpm, throttle: c.throttle, brake: c.brake, speed: me.speed, gear: me.gear,

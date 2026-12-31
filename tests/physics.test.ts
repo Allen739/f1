@@ -1,7 +1,7 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict';
 import { AIDS_OFF, AIDS_ON, Car, STEP, type Aids, type Controls } from '../src/physics/car.ts';
 import { gripCurve } from '../src/physics/tyre.ts'; import { Circuit } from '../src/track/circuit.ts'; import { kerbHeight, makeContact, probe } from '../src/track/surface.ts';
-import { racingLine } from '../src/track/line.ts'; import { defaultPace, Driver } from '../src/rivals/driver.ts'; import { FixedClock } from '../src/core/loop.ts'; import { rng } from '../src/core/maths.ts'; import { drivePerson } from './person.ts'; import { Session } from '../src/race/session.ts'; import { laneHelp } from '../src/physics/help.ts';
+import { racingLine } from '../src/track/line.ts'; import { defaultPace, Driver } from '../src/rivals/driver.ts'; import { FixedClock } from '../src/core/loop.ts'; import { rng } from '../src/core/maths.ts'; import { drivePerson } from './support/person.ts'; import { Session } from '../src/race/session.ts'; import { laneHelp } from '../src/physics/help.ts';
 const pad = Circuit.pad(), track = new Circuit(2), line = racingLine(track, defaultPace), hardAuto: Aids = { ...AIDS_OFF, autoGears: true };
 const run = (kmh: number, secs: number, aids: Aids, f: (t: number, c: Car) => Controls, each?: (t: number, c: Car) => boolean | void, wake = 0) => { const c = new Car(pad); c.place(3000, 0, kmh / 3.6); for (let i = 0; i < secs * 120; i++) { c.wake = wake; c.step(f(i * STEP, c), aids); if (each?.(i * STEP, c)) break; } return c; };
 const slip = (c: Car) => Math.abs(Math.atan2(c.vy, Math.max(Math.abs(c.vx), 1))) * 57.3, go = { steer: 0, throttle: 1, brake: 0 };

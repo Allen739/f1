@@ -29,7 +29,7 @@ export const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const LIGHT_NAMES: Record<Light, string> = { Cycle: 'Sunset into night', Day: 'Clear day', Sunset: 'Dusk', Night: 'Night' };
 const LIGHT_ICON: Record<Light, IconName> = { Cycle: 'cycle', Day: 'day', Sunset: 'dusk', Night: 'night' };
-const LIGHT_ABOUT: Record<Light, string> = { Cycle: 'The sun goes down as you race. The last lap is under the lamps.', Day: 'Low, warm sun and long shadows all race.', Sunset: 'Pink sky, first lamps coming on.', Night: 'Floodlights, lit windows and dark water.' };
+const LIGHT_ABOUT: Record<Light, string> = { Cycle: 'The sun goes down as you race. The last lap is under the lamps.', Day: 'High sun and a clear blue sky all race.', Sunset: 'Pink sky, first lamps coming on.', Night: 'Floodlights, lit windows and dark water.' };
 export const WEATHER_NAMES: Record<Weather, string> = { Dry: 'Dry', Changeable: 'Rain on the way', Wet: 'Wet' };
 const WEATHER_ICON: Record<Weather, IconName> = { Dry: 'dry', Changeable: 'changeable', Wet: 'wet' };
 const WEATHER_ABOUT: Record<Weather, string> = { Dry: 'Full grip everywhere.', Changeable: 'Starts dry. The road is soaked by two thirds distance.', Wet: 'A fifth less grip, and painted kerbs are worse. Brake early.' };
@@ -119,6 +119,7 @@ function season(m: MenuModel): Page {
       item('season:qualify', c.slot ? 'Qualify again' : 'Qualify', { icon: 'trial', detail: c.slot ? `${ordinal(c.slot)} on the grid` : 'One flying lap', about: c.slot ? 'Try for a better slot. You keep the best one.' : 'One lap, already at speed when you cross the line. It decides where you start.' }),
       item('season:race', 'Race', { icon: 'race', detail: `Start ${ordinal(slot)}`, go: true, about: c.slot ? `Lights out from ${ordinal(slot)}. Points down to eighth place.` : 'Without a qualifying lap you start last.' }),
       choice('difficulty', 'rivals', 'Rivals', DIFFICULTIES, m.settings.difficulty, (v) => v, RIVAL_ABOUT[m.settings.difficulty]),
+      choice('damage', 'damage', 'Damage', DAMAGES, m.settings.damage, (v) => v, DAMAGE_ABOUT[m.settings.damage]),
       item('go:garage', 'Garage', { icon: 'garage', ...credits(m), about: 'Develop the car before the race.' }),
     )}`,
   };
@@ -177,7 +178,7 @@ function garage(m: MenuModel): Page {
   };
 }
 
-const KEYBOARD: [string, string][] = [['↑ W', 'Accelerate'], ['↓ S Space', 'Brake'], ['← → A D', 'Steer'], ['X', 'Battery boost'], ['B', 'Look behind'], ['C', 'Change camera'], ['R', 'Repair, 3 seconds'], ['Q E', 'Gears, by hand'], ['H', 'All driving help'], ['P Esc', 'Pause'], ['F', 'Frame meter'], ['Backspace', 'Hold to restart']];
+const KEYBOARD: [string, string][] = [['↑ W', 'Accelerate'], ['↓ S Space', 'Brake'], ['← → A D', 'Steer'], ['X', 'Battery boost'], ['B', 'Look behind'], ['C', 'Change camera'], ['R', 'Repair, 3 seconds'], ['Q E', 'Gears, by hand'], ['H', 'All driving help'], ['P Esc', 'Pause'], ['F', 'Frame meter'], ['G', 'Picture quality'], ['Backspace', 'Hold to restart']];
 const TABS: [Tab, IconName, string][] = [['driving', 'steering', 'Driving'], ['controls', 'pad', 'Controls'], ['picture', 'screen', 'Picture'], ['sound', 'volume', 'Sound']];
 const PAD_ICONS: Record<keyof PadBindings, IconName> = { lookBack: 'look', camera: 'camera', recover: 'repair', aids: 'steering', restart: 'restart', boost: 'battery' };
 /** The control sheet for whatever is in your hands. */
@@ -192,7 +193,7 @@ function options(m: MenuModel): Page {
   const lines: Record<Tab, () => string[]> = {
     driving: () => [
       toggle('aidsSteering', 'steering', 'Steering help', a.steering, 'Keeps the front tyres at their best angle and nudges you off the walls.'), toggle('aidsTraction', 'traction', 'Traction help', a.traction, 'Stops the rear wheels spinning when you accelerate out of a corner.'),
-      toggle('aidsAbs', 'brake', 'Brake help', a.abs, 'Stops the wheels locking, so you can brake and steer at once.'), toggle('aidsAuto', 'gears', 'Automatic gears', a.autoGears, 'Off means you change gear yourself with Q and E or the bumpers.'),
+      toggle('aidsAbs', 'brake', 'Brake help', a.abs, 'Stops the wheels locking, so you can brake and steer at once.'), toggle('aidsAuto', 'gears', 'Automatic gears', a.autoGears, m.device === 'touch' ? 'Off means you change gear yourself, with two more buttons on the left.' : 'Off means you change gear yourself with Q and E or the bumpers.'),
       level('sensitivity', 'response', 'Steering response', (s.sensitivity - 0.5) / 1.3, `${s.sensitivity.toFixed(1)}×`, 'How sharply the car answers the wheel. 1.0 is the tuned setting.'), choice('view', 'camera', 'Camera', ['chase', 'cockpit', 'tv'], s.view, (v) => (v === 'tv' ? 'TV' : v === 'chase' ? 'Chase' : 'Cockpit'), 'You can also change it while driving with C.'),
     ],
     controls: () => [level('deadzone', 'stick', 'Stick dead zone', (s.deadzone - 0.02) / 0.18, pct(s.deadzone), 'How far the stick moves before the car reacts. Raise it if the car drifts on its own.'), ...PAD_ACTIONS.map(({ key, name }) => item(`bind:${key}`, name, { icon: PAD_ICONS[key], small: true, extra: m.capturing === key ? '<span class="press">Press a button</span>' : `<span>${padcap(s.pad[key])}</span>`, about: 'Select, then press the gamepad button you want. A and Start stay with the menus.' }))],
@@ -269,10 +270,10 @@ export const page = (name: ScreenName, m: MenuModel): Page => PAGES[name](m);
 /** The right-hand side alone, for screens where it follows the selection. */
 export const aside = (name: ScreenName, m: MenuModel) => (name === 'garage' ? garageDeck(m) : circuitView(m));
 /** Where you stand, along the top of every screen. */
-export function statusBar(m: MenuModel) {
+export function statusBar(m: MenuModel, back = false) {
   const c = m.career, me = m.standings.find((r) => r.isPlayer)!, over = c.round >= CALENDAR.length;
   const one = (sign: IconName, name: string, value: string) => `<div>${icon(sign)}<dt>${name}</dt><dd>${value}</dd></div>`;
-  return `<span class="logo">${mark()}Aftergrid</span><dl>${one('season', `Season ${c.season}`, over ? 'Complete' : `Round ${c.round + 1} of ${CALENDAR.length}`)}${one('podium', 'Championship', c.round ? `${ordinal(me.place)}, ${plural(me.points, 'point')}` : 'Not started')}${one('coin', 'Credits', money(c.credits))}</dl>`;
+  return `<span class="logo">${mark()}Aftergrid${back ? `<button class="return" type="button" data-k="back" aria-label="Back">${chevron(-1)}<span>Back</span></button>` : ''}</span><dl>${one('season', `Season ${c.season}`, over ? 'Complete' : `Round ${c.round + 1} of ${CALENDAR.length}`)}${one('podium', 'Championship', c.round ? `${ordinal(me.place)}, ${plural(me.points, 'point')}` : 'Not started')}${one('coin', 'Credits', money(c.credits))}</dl>`;
 }
 export const pictureOf = PICTURE;
 /** Loading: the circuit draws itself while the five start lamps come on, one for each fifth of the work. */

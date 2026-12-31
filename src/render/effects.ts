@@ -90,7 +90,7 @@ export class Effects {
       // ---- sparks and flames: additive streaks over the same buffer
       const sparkM = new THREE.NodeMaterial(); sparkM.side = THREE.DoubleSide; sparkM.name = 'sparks'; sparkM.transparent = true; sparkM.depthWrite = false; keepDistance(sparkM, true); sparkM.vertexNode = q;
       sparkM.fragmentNode = two(() => {
-        const K = info.x, tt = info.w, r = length(xy);
+        const K = info.x, tt = info.w;
         Discard(K.lessThan(0.5).or(K.greaterThan(1.5)));
         const core = smoothstep(1.0, 0.1, abs(xy.x)).mul(smoothstep(1.0, 0.4, abs(xy.y)));
         const hot = mix(vec3(1, 0.7, 0.28), vec3(1, 0.16, 0.02), saturate(tt, 0, 1));

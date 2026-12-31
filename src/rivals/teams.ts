@@ -7,7 +7,7 @@ export const TEAMS: Team[] = [
   { name: 'Mako', short: 'MKO', colour: '#2FB0EC', number: 21 },
   { name: 'Quill', short: 'QLL', colour: '#3A45B0', number: 44 },
   { name: 'Sable', short: 'SBL', colour: '#FBF5E6', number: 9 },
-  { name: 'Rook', short: 'ROK', colour: '#3A3560', number: 18 },
+  { name: 'Rook', short: 'ROK', colour: '#3C3866', number: 18 },
   { name: 'Juno', short: 'JNO', colour: '#FF86AC', number: 56 },
 ];
 /** Paces and nerves for the seven rivals, quickest first. Names line up with teams 1..7. */

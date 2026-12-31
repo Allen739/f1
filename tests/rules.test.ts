@@ -267,7 +267,7 @@ test('saved record is restored as the target and a faster lap updates it once', 
   const cells = Math.ceil(L / 5) + 2, fake: SavedBest = { lap: { time: 999, sectors: [333, 333, 333] }, trace: Float32Array.from({ length: cells }, () => 999) };
   const s = new Session(track, fake); const recorded: { time: number; len: number }[] = [];
   s.onRecord = (lap, trace) => recorded.push({ time: lap.time, len: trace.length });
-  assert.equal(s.allTime, fake.lap); assert.equal(s.best, fake.lap); assert.equal(s.bestTrace, fake.trace);
+  assert.equal(s.allTime, fake.lap); assert.equal(s.best, fake.lap); assert.equal(s['bestTrace'], fake.trace);
   s.startRace(); let guard = 0; while (s.phase === 'grid' && guard++ < 1200) s.step({ steer: 0, throttle: 0, brake: 0 });
   while (s.phase === 'drive' && s.laps.length === 0 && guard++ < 120 * 140) s.step(s.pilot.drive(s.player, STEP));
   assert.ok(s.laps.length >= 1); assert.equal(recorded.length, 1, 'first flying lap beats the old record and is saved');
@@ -539,8 +539,8 @@ test('damage: broken gearboxes shift slowly, missing wings cost speed and asymme
   bent.gearbox = 0.8;
   const input = { throttle: 0, brake: 0, steer: 0, gearUp: true };
   track2.step(input, AIDS_OFF); bent.step(input, AIDS_OFF);
-  assert.ok(Math.abs(track2.shift - track2.spec.shiftTime) < 1e-9);
-  assert.ok(Math.abs(bent.shift - bent.spec.shiftTime * (1 + 1.8 * 0.8)) < 1e-9);
+  assert.ok(Math.abs(track2['shift'] - track2.spec.shiftTime) < 1e-9);
+  assert.ok(Math.abs(bent['shift'] - bent.spec.shiftTime * (1 + 1.8 * 0.8)) < 1e-9);
 
   const clean = new Car(track), wreck = new Car(track);
   clean.place(120, 0, 55); wreck.place(120, 0, 55);

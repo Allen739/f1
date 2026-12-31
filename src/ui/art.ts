@@ -34,12 +34,12 @@ export function circuitFacts(id: string): CircuitFacts {
   const pad = 46, out: CircuitFacts = {
     path: line(P), points: P, box: `${-pad} ${-pad - 26} ${(w * k + pad * 2).toFixed(0)} ${(h * k + pad * 2 + 26).toFixed(0)}`, ground: line(G), wall, posts, along: along.slice(0, n).map((v) => v / total),
     start: { bar: `M${s(side(0, wide))}L${s(side(0, -wide))}`, arrow: `M${s(side(tail, wide * 0.8))}L${s(P[tip])}L${s(side(tail, -wide * 0.8))}` },
-    km: (c.length / 1000).toFixed(2), corners: c.venue.corners.length, climb: Math.round(climb), names,
+    km: (telemetry(id).length / 1000).toFixed(2), corners: c.venue.corners.length, climb: Math.round(climb), names,
   };
   facts.set(id, out); return out;
 }
-/** A quick lap of every circuit: speed and height at even steps, and the share of the lap time gone at each. Made by tools/telemetry.mjs. */
-export type Telemetry = { speed: number[]; height: number[]; share: number[]; time: number };
+/** A quick lap of every circuit: speed and height at even steps, and the share of the lap time gone at each. Made by tools/make/telemetry.mjs. */
+export type Telemetry = { speed: number[]; height: number[]; share: number[]; time: number; length: number };
 export const telemetry = (id: string) => (laps as Record<string, Telemetry>)[id];
 const LAP_SECONDS = 18; // how long the marker takes to run a lap on the map and the chart
 const timing = (t: Telemetry) => `dur="${LAP_SECONDS}s" repeatCount="indefinite" calcMode="linear" keyTimes="${t.share.join(';')}"`;
@@ -77,7 +77,7 @@ export function speedTrace(id: string) {
   return `<div class="trace" role="img" aria-label="Speed around the lap, from ${lo} to ${hi} kilometres an hour"><svg viewBox="0 0 ${n - 1} 100" preserveAspectRatio="none"><defs><linearGradient id="heat" gradientUnits="userSpaceOnUse" x1="0" x2="${n - 1}" y1="0" y2="0">${stops}</linearGradient><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>${[100, 200, 300].map((v) => `<path class="rule" d="M0 ${y(v)}H${n}"/>`).join('')}<path class="hills" d="M0 84${hills}L${n} 84Z"/><path class="fill" d="${line}L${n - 1} 84L0 84Z"/><path class="speed" d="${line}"/><path class="axis" d="M0 84H${n}"/><line class="now" y1="0" y2="84" x1="0" x2="0"><animate attributeName="x1" ${timing(t)} values="${t.share.map((_, i) => i).join(';')}"/><animate attributeName="x2" ${timing(t)} values="${t.share.map((_, i) => i).join(';')}"/></line></svg>${[100, 200, 300].map((v) => `<em style="top:${y(v)}%">${v}</em>`).join('')}${names.join('')}</div>`;
 }
 
-/** A picture of the real car from above, nose to the right. Yours comes in the paint you chose; tools/cars.mjs takes them. */
+/** A picture of the real car from above, nose to the right. Yours comes in the paint you chose; tools/make/cars.mjs takes them. */
 export const carPicture = (team: number, paint: string) => `cars/${team === 0 ? `paint-${paint}` : `team-${team}`}.webp`;
 const CAR = { w: 700, h: 287 };
 /** The starting grid from above, front row on the right, with your car in the slot you picked. Cars keep their own element, so a new slot makes the field shuffle into place. */
@@ -90,9 +90,9 @@ export function gridArt(slot: number, order: number[], paint: string) {
 }
 /** Condition of your car for the pause screen: the parts that took a knock are lit on its picture, with each measured below. */
 export function damageArt(paint: string, wings: ArrayLike<number>, engine: number) {
-  const look = (v: number) => (v > 0.7 ? 'gone' : v > 0.12 ? 'hurt' : v > 0.02 ? 'worn' : 'fine'), front = Math.max(wings[0], wings[1]), rear = Math.max(wings[2], wings[3]);
-  const shape = (v: number, d: string) => (v > 0.02 ? `<path class="${look(v)}" d="${d}"/>` : ''), one = (name: string, v: number) => `<div class="${look(v)}"><dt>${name}</dt><dd>${v < 0.02 ? '100%' : v > 0.7 ? 'Lost' : `${Math.round((1 - v) * 100)}%`}</dd><i style="--v:${Math.round((1 - Math.min(1, v)) * 100)}%"></i></div>`;
+  const look = (v: number, limit = 0.72) => (v >= limit ? 'gone' : v > 0.12 ? 'hurt' : v > 0.02 ? 'worn' : 'fine'), front = Math.max(wings[0], wings[1]), rear = Math.max(wings[2], wings[3]);
+  const shape = (v: number, d: string, limit?: number) => (v > 0.02 ? `<path class="${look(v, limit)}" d="${d}"/>` : ''), one = (name: string, v: number, limit = 0.72, over = 'Lost') => `<div class="${look(v, limit)}"><dt>${name}</dt><dd>${v < 0.02 ? '100%' : v >= limit ? over : `${Math.round((1 - v) * 100)}%`}</dd><i style="--v:${Math.round((1 - Math.min(1, v)) * 100)}%"></i></div>`;
   return `<svg class="damage-art" viewBox="20 0 690 287" role="img" aria-label="Front damage ${Math.round(front * 100)} percent, rear damage ${Math.round(rear * 100)} percent"><image href="${carPicture(0, paint)}" width="${CAR.w}" height="${CAR.h}"/>
-    ${shape(wings[0], 'M590 22L650 26C668 62 684 100 687 139H617C612 100 602 60 590 22Z')}${shape(wings[1], 'M590 265L650 261C668 225 684 187 687 148H617C612 187 602 227 590 265Z')}${shape(rear, 'M41 86H104V201H41Z')}${shape(engine, 'M106 143C112 128 140 124 182 122H300V165H182C140 163 112 159 106 143Z')}</svg>
-    <dl class="health">${one('Front wing', front)}${one('Rear wing', rear)}${one('Power unit', engine)}</dl>`;
+    ${shape(wings[0], 'M590 22L650 26C668 62 684 100 687 139H617C612 100 602 60 590 22Z')}${shape(wings[1], 'M590 265L650 261C668 225 684 187 687 148H617C612 187 602 227 590 265Z')}${shape(rear, 'M41 86H104V201H41Z', 0.8)}${shape(engine, 'M106 143C112 128 140 124 182 122H300V165H182C140 163 112 159 106 143Z', 1)}</svg>
+    <dl class="health">${one('Front wing', front)}${one('Rear wing', rear, 0.8)}${one('Power unit', engine, 1, 'Failed')}</dl>`;
 }
