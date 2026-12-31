@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Circuit } from '../track/circuit.ts';
+import { buildDriver, type Pose } from './people.ts';
 import { buildCar } from './carModel.ts';
 import { buildCity } from './city.ts';
 import { Crowd } from './crowd.ts';
@@ -99,6 +100,9 @@ export class Stage {
     this.carData.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 8; i++) q.setAttribute(`row${i}`, new THREE.InterleavedBufferAttribute(this.carData, 4, i * 4)); q.instanceCount = 0; this.carGeo = q;
     const pad = new THREE.InstancedBufferGeometry(); pad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); pad.setIndex([0, 2, 1, 0, 3, 2]); for (let i = 0; i < 6; i++) pad.setAttribute(`row${i}`, q.getAttribute(`row${i}`)); pad.instanceCount = 0; this.padGeo = pad; const under = new THREE.Mesh(pad, this.materials.under); under.frustumCulled = false; under.renderOrder = 3; this.still(under); this.scene.add(under);
     const m = new THREE.Mesh(q, this.materials.car); m.frustumCulled = false; m.renderOrder = -1; this.still(m); this.scene.add(m); const shape = new THREE.Mesh(q, this.materials.carShape); shape.frustumCulled = false; shape.renderOrder = -2; this.still(shape); this.scene.add(shape); const s = new THREE.Mesh(q, this.materials.carShadow); s.frustumCulled = false; this.still(s); this.carCasters.add(s);
+    // the driver standing by the first car, in either pose, from the same instance data as the car
+    this.people = {}; for (const pose of ['stand', 'cheer'] as const) { const src = buildDriver(pose), d = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'nrm', 'tag', 'uv']) d.setAttribute(k, src.getAttribute(k)); d.setIndex(src.index); for (let i = 0; i < 8; i++) d.setAttribute(`row${i}`, q.getAttribute(`row${i}`)); d.instanceCount = 1;
+      this.people[pose] = ([[this.materials.carShape, -2, this.scene], [this.materials.car, -1, this.scene], [this.materials.carShadow, 0, this.carCasters]] as const).map(([mat, order, into]) => { const p = new THREE.Mesh(d, mat); p.frustumCulled = false; p.renderOrder = order; p.visible = false; this.still(p); into.add(p); return p; }); }
   }
   private addBackdrop() {
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const sky = new THREE.Mesh(tri, this.materials.sky); sky.frustumCulled = false; sky.renderOrder = 20; this.still(sky); this.scene.add(sky);
@@ -115,6 +119,10 @@ export class Stage {
     const rw = Math.max(64, Math.round(w * s)), rh = Math.max(64, Math.round(h * s));
     this.target.setSize(rw, rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); look.px.value = rh / 1080; look.sharp.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / rh; this.ink.resize(rw, rh, ow, oh);
   }
+
+  private people: Partial<Record<Pose, THREE.Mesh[]>> = {};
+  /** Stand the driver beside the first car, or send them back to it. */
+  driver(pose: Pose | null) { for (const k of ['stand', 'cheer'] as const) for (const m of this.people[k] ?? []) m.visible = k === pose; }
 
   setCars(cars: CarView[]) {
     cars.forEach((c, i) => { // columns of the rotation: right, up, back; the model looks down -z

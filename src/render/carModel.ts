@@ -5,7 +5,7 @@ import { ROLE } from './roles.ts';
 export const PART = {
   BODY: 0, FL: 1, FR: 2, RL: 3, RR: 4, WHEEL: 5, LIGHT: 6, SPONSOR: 7, NUMBER: 8, DRIVER: 9,
   WING_L: 10, WING_R: 11, REAR_WING: 12, NOSE: 13, COVER: 14, MIRROR_L: 15, MIRROR_R: 16, BARGE: 17,
-  NUM_NOSE: 18, NUM_FIN: 19, NUM_WING: 20, DECAL: 21,
+  NUM_NOSE: 18, NUM_FIN: 19, NUM_WING: 20, DECAL: 21, HERO: 22,
 } as const;
 export const HUBS: V3[] = [[-0.8, 0.36, -1.9], [0.8, 0.36, -1.9], [-0.77, 0.365, 1.6], [0.77, 0.365, 1.6]];
 
@@ -23,17 +23,19 @@ export function buildCar(design = 0) {
   const g = new Builder();
   const A = ROLE.CAR0, B = A + 1, C = A + 2, K = ROLE.CARBON; let o: { seed: number; flag: number } = { seed: 0.1, flag: PART.BODY };
   const Z = (s: number) => s - 1.9;
-  type Sec = [s: number, halfW: number, bottom: number, top: number, round?: number, cx?: number];
+  /** `under` cuts the outer flank in towards the floor, in metres. */
+  type Sec = [s: number, halfW: number, bottom: number, top: number, round?: number, cx?: number, under?: number];
   const N = 20;
-  const ring = ([s, w, b, t, e = 3, cx = 0]: Sec): V3[] => Array.from({ length: N }, (_, i) => {
+  const ring = ([s, w, b, t, e = 3, cx = 0, under = 0]: Sec): V3[] => Array.from({ length: N }, (_, i) => {
     const a = (i / N) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
-    return [cx + Math.sign(c) * Math.abs(c) ** (2 / e) * w, (t + b) / 2 + Math.sign(d) * Math.abs(d) ** (2 / e) * (t - b) / 2, Z(s)];
+    const deep = under && c * cx > 0 && d < 0.25 ? Math.min(1, (0.25 - d) / 0.8) ** 1.1 * under * Math.sign(cx) : 0;
+    return [cx + Math.sign(c) * Math.abs(c) ** (2 / e) * w - deep, (t + b) / 2 + Math.sign(d) * Math.abs(d) ** (2 / e) * (t - b) / 2, Z(s)];
   });
   const body = (secs: Sec[], paint: (s: number, up: number, side: number) => number, caps?: [number | null, number | null]) => {
     // resample for smooth curves
     const fine: Sec[] = [];
-    for (let i = 0; i < secs.length - 1; i++) for (let j = 0; j < 3; j++) { const t = j / 3, q = t * t * (3 - 2 * t) * 0.4 + t * 0.6; fine.push([0, 1, 2, 3, 4, 5].map((k) => { const d = k === 4 ? 3 : 0; const u = (secs[i][k] as number) ?? d, v = (secs[i + 1][k] as number) ?? d; return u + (v - u) * (k === 0 ? t : q); }) as unknown as Sec); }
-    fine.push(secs[secs.length - 1].length < 6 ? [...secs[secs.length - 1], ...(secs[secs.length - 1].length < 5 ? [3, 0] : [0])] as Sec : secs[secs.length - 1]);
+    for (let i = 0; i < secs.length - 1; i++) for (let j = 0; j < 3; j++) { const t = j / 3, q = t * t * (3 - 2 * t) * 0.4 + t * 0.6; fine.push([0, 1, 2, 3, 4, 5, 6].map((k) => { const d = k === 4 ? 3 : 0; const u = (secs[i][k] as number) ?? d, v = (secs[i + 1][k] as number) ?? d; return u + (v - u) * (k === 0 ? t : q); }) as unknown as Sec); }
+    fine.push(secs[secs.length - 1]);
     g.loft(fine.map(ring), (i, j) => { const a = ((j + 0.5) / N) * Math.PI * 2; return paint(fine[i][0], Math.sin(a), Math.cos(a)); }, o, true, caps);
   };
 
@@ -72,7 +74,7 @@ export function buildCar(design = 0) {
   o = { seed: 0.1, flag: PART.BODY };
   // halo
   const halo: V3[] = []; for (let i = 0; i <= 16; i++) { const a = (i / 16) * Math.PI; halo.push([Math.cos(a) * 0.31, 0.9 - 0.07 * Math.max(0, 1 - Math.sin(a) * 1.4), Z(1.98) - Math.sin(a) * 0.72]); }
-  g.tube([[0.27, 0.72, Z(2.25)], ...halo, [-0.27, 0.72, Z(2.25)]], 0.029, K, 8, o);
+  g.tube([[0.27, 0.72, Z(2.25)], ...halo, [-0.27, 0.72, Z(2.25)]], 0.034, K, 8, o); for (let k = 3; k < 13; k++) { const a = halo[k], b = halo[k + 1], out = (p: V3): V3 => [p[0] * 1.13, p[1] + 0.022, p[2] - 0.05]; g.quad(a, b, out(b), out(a), K, o); g.quad([a[0], a[1] + 0.034, a[2]], [b[0], b[1] + 0.034, b[2]], out(b), out(a), k > 5 && k < 10 ? B : K, o); }
   g.tube([[0, 0.9, Z(1.27)], [0, 0.78, Z(1.18)], [0, 0.6, Z(1.1)]], 0.02, K, 6, o);
   g.box(0, 0.9, Z(1.28), 0.075, 0.05, 0.2, K, o);
   // airbox and engine cover (detachable)
@@ -101,25 +103,21 @@ export function buildCar(design = 0) {
   for (const x of [-0.058, 0.058]) { g.tube([[x, 0.4, Z(3.72)], [x, 0.46, Z(3.98)], [x, 0.465, Z(4.25)]], 0.038, ROLE.METAL, 8, o); g.tube([[x, 0.465, Z(4.21)], [x, 0.465, Z(4.262)]], 0.027, K, 8, o); }
   // sidepods
   for (const x of [1, -1]) {
-    body([[1.42, 0.2, 0.2, 0.55, 4, x * 0.52], [1.6, 0.255, 0.13, 0.585, 4, x * 0.54], [2.1, 0.27, 0.09, 0.57, 3.6, x * 0.53], [2.7, 0.24, 0.08, 0.47, 3.2, x * 0.46], [3.2, 0.17, 0.08, 0.34, 3, x * 0.34], [3.7, 0.08, 0.1, 0.22, 2.6, x * 0.2]],
-      (s, up, side) => (up < -0.45 ? K : design === 0 ? (s > 1.95 && s < 2.25 ? B : s >= 2.25 ? C : A) : design === 1 ? (up > 0.35 ? A : C) : s > 2.4 ? B : A), [K, K]);
+    const pod: Sec[] = [[1.36, 0.2, 0.3, 0.605, 4.6, x * 0.52, 0], [1.52, 0.262, 0.13, 0.62, 4.2, x * 0.53, 0.14], [1.95, 0.278, 0.09, 0.6, 3.7, x * 0.528, 0.2], [2.45, 0.268, 0.085, 0.5, 3.2, x * 0.495, 0.19], [2.95, 0.222, 0.085, 0.37, 3, x * 0.42, 0.12], [3.42, 0.145, 0.085, 0.245, 2.8, x * 0.3, 0.05], [3.76, 0.075, 0.09, 0.17, 2.6, x * 0.19, 0]];
+    body(pod, (s, up, side) => (up < -0.62 ? K : design === 0 ? (up < -0.1 && side * x > 0 ? B : s >= 2.6 ? C : A) : design === 1 ? (up > 0.35 ? A : C) : s > 2.4 ? B : A), [K, K]);
     // sculpted radiator inlet: team-colour lip over a dark mouth with a splitter vane
     const ix = x * 0.52, iz = Z(1.385);
-    g.box(ix, 0.475, iz, 0.31, 0.03, 0.07, B, o); g.box(ix, 0.26, iz, 0.31, 0.03, 0.07, K, o);
-    for (const q of [-0.14, 0.14]) g.box(ix + q, 0.29, iz, 0.03, 0.185, 0.07, B, o);
-    g.box(ix, 0.293, Z(1.405), 0.248, 0.18, 0.015, K, o);
-    g.box(ix, 0.374, Z(1.39), 0.245, 0.016, 0.035, C, o);
+    g.box(ix, 0.575, iz - 0.03, 0.4, 0.03, 0.09, B, o); g.box(ix, 0.31, iz, 0.36, 0.022, 0.07, K, o);
+    for (const q of [-0.185, 0.185]) g.box(ix + q, 0.33, iz, 0.026, 0.25, 0.07, B, o);
+    g.box(ix, 0.33, Z(1.352), 0.35, 0.25, 0.012, ROLE.TYRE, o);
+    for (const y of [0.4, 0.485]) g.box(ix, y, Z(1.345), 0.35, 0.012, 0.045, K, o); g.box(ix, 0.33, Z(1.345), 0.012, 0.25, 0.045, K, o);
     // cooling louvres raked across the rear deck
-    for (let k = 0; k < 5; k++) {
-      const s = 2.36 + k * 0.075, yy = 0.57 - (s - 2.1) * 0.1667 - 0.006, ww = 0.21 - k * 0.012, xx = x * (0.53 - (s - 2.1) * 0.1167);
-      g.box(xx, yy, Z(s), ww, 0.018, 0.036, K, o);
-    }
-    // sponsor wordmark printed along the rear flank (flips reading direction with the side)
-    const flank = (s: number) => (s < 2.7 ? 0.8 - (s - 2.1) * (0.1 / 0.6) : 0.7 - (s - 2.7) * (0.19 / 0.5));
-    const px = (s: number) => x * (flank(s) + 0.012), sA = 2.28, sB = 2.57, sC = 2.86, span = sC - sA, yb = 0.24, yt = 0.4;
-    const us = (s: number) => (x > 0 ? 1 - (s - sA) / span : (s - sA) / span);
-    for (const [sF, sR] of [[sA, sB], [sB, sC]]) g.quad([px(sR), yb, Z(sR)], [px(sF), yb, Z(sF)], [px(sF), yt, Z(sF)], [px(sR), yt, Z(sR)], A,
-      { role2: B, flag: PART.DECAL, seed: 0.1, uv: [[us(sR), 0], [us(sF), 0], [us(sF), 1], [us(sR), 1]] });
+    for (let k = 0; k < 7; k++) { const s = 2.2 + k * 0.07, t = (s - 1.95) / 0.5, yy = 0.6 - 0.1 * t * (t < 1 ? 1 : 1.12) - 0.008, xx = x * (0.528 - 0.033 * t); g.box(xx, yy, Z(s), 0.2 - k * 0.01, 0.018, 0.03, K, o); }
+    // sponsor wordmark along the upper flank, riding just off the skin (it reads the right way on both sides)
+    const lerpSec = (s: number) => { const i = s < 1.95 ? 1 : 2, a = pod[i], b = pod[i + 1], t = (s - a[0]) / (b[0] - a[0]), q = t * t * (3 - 2 * t) * 0.4 + t * 0.6; return [1, 2, 3, 4, 5].map((k) => (a[k] as number) + ((b[k] as number) - (a[k] as number)) * q); };
+    const skin = (s: number, y: number) => { const [w, b, t, e, cx] = lerpSec(s), v = Math.min(0.98, Math.abs((y - (t + b) / 2) / ((t - b) / 2))); return cx + x * (w * (1 - v ** e) ** (1 / e) + 0.007); };
+    const sA = 1.62, sC = 2.3, yb = 0.375, yt = 0.5, us = (s: number) => (x > 0 ? 1 - (s - sA) / (sC - sA) : (s - sA) / (sC - sA));
+    for (let k = 0; k < 4; k++) { const sF = sA + ((sC - sA) * k) / 4, sR = sF + (sC - sA) / 4; g.quad([skin(sR, yb), yb, Z(sR)], [skin(sF, yb), yb, Z(sF)], [skin(sF, yt), yt, Z(sF)], [skin(sR, yt), yt, Z(sR)], A, { role2: C, flag: PART.DECAL, seed: 0.1, uv: [[us(sR), 0], [us(sF), 0], [us(sF), 1], [us(sR), 1]] }); }
     // rounded mirror housings with a flat glass face and twin stalks; bargeboards below
     const mopt = { seed: 0.1, flag: x < 0 ? PART.MIRROR_L : PART.MIRROR_R };
     g.blob(x * 0.5, 0.686, Z(1.32), 0.096, 0.05, 0.062, B, 10, 4, mopt);
@@ -137,6 +135,9 @@ export function buildCar(design = 0) {
   g.quad([-0.52, 0.07, Z(3.5)], [0.52, 0.07, Z(3.5)], [0.52, 0.29, Z(4.2)], [-0.52, 0.29, Z(4.2)], K, o);
   g.quad([-0.52, 0.29, Z(4.2)], [0.52, 0.29, Z(4.2)], [0.4, 0.36, Z(3.95)], [-0.4, 0.36, Z(3.95)], K, o);
   for (const x of [-0.52, -0.3, -0.13, 0.13, 0.3, 0.52]) g.quad([x, 0.1, Z(3.62)], [x, 0.215, Z(4.2)], [x, 0.29, Z(4.2)], [x, 0.1, Z(3.6)], K, o);
+  // under-floor tunnel mouths, and a small wing running along each edge of the floor
+  for (const x of [1, -1]) { for (let k = 0; k < 4; k++) g.quad([x * (0.4 + k * 0.1), 0.06, Z(1.02 + k * 0.08)], [x * (0.47 + k * 0.1), 0.06, Z(1.52 + k * 0.05)], [x * (0.47 + k * 0.1), 0.13, Z(1.52 + k * 0.05)], [x * (0.41 + k * 0.1), 0.24 - k * 0.025, Z(1.02 + k * 0.08)], K, o);
+    for (let k = 0; k < 6; k++) { const a = 2.0 + k * 0.16, b = a + 0.15, y = (s: number) => 0.115 + 0.035 * Math.sin((s - 2) * 3.2); g.quad([x * 0.79, y(a), Z(a)], [x * 0.79, y(b), Z(b)], [x * 0.875, y(b) + 0.022, Z(b)], [x * 0.875, y(a) + 0.022, Z(a)], K, o); } }
   // floor-edge fences and stays
   for (const x of [1, -1]) {
     for (let k = 0; k < 3; k++) { const z = Z(1.5 + k * 0.22); g.quad([x * 0.805, 0.075, z], [x * 0.805, 0.075, z + 0.26], [x * 0.805, 0.17, z + 0.26], [x * 0.805, 0.19, z], K, o); }
@@ -147,42 +148,40 @@ export function buildCar(design = 0) {
   g.box(0, 0.22, Z(4.14), 0.18, 0.18, 0.28, K, o);
   // headlights either side of the nose; they come up with the street lamps at night
   for (const x of [1, -1]) g.box(x * 0.055, 0.235, Z(-1.14), 0.04, 0.05, 0.024, ROLE.LAMP, { seed: 0.2, flag: PART.NOSE });
-  // wings: slats are thin curved boxes; each half of the front wing is a separate detachable piece
-  const slat = (flag: number, x0: number, x1: number, z0: number, y0: number, z1: number, y1: number, half: number, role: number, arch = 0, th = 0.02) => {
-    const S = 6, opt = { seed: 0.1, flag };
-    for (let i = 0; i < S; i++) { const a = x0 + ((x1 - x0) * i) / S, b = x0 + ((x1 - x0) * (i + 1)) / S, y = (x: number) => arch * (1 - (x / half) ** 2);
-      g.quad([a, y0 + y(a), Z(z0)], [b, y0 + y(b), Z(z0)], [b, y1 + y(b), Z(z1)], [a, y1 + y(a), Z(z1)], role, opt);
-      g.quad([a, y0 + y(a) - th, Z(z0)], [b, y0 + y(b) - th, Z(z0)], [b, y1 + y(b) - th, Z(z1)], [a, y1 + y(a) - th, Z(z1)], K, opt);
-      g.quad([a, y1 + y(a) - th, Z(z1)], [b, y1 + y(b) - th, Z(z1)], [b, y1 + y(b), Z(z1)], [a, y1 + y(a), Z(z1)], role, opt);
-      g.quad([a, y0 + y(a) - th, Z(z0)], [b, y0 + y(b) - th, Z(z0)], [b, y0 + y(b), Z(z0)], [a, y0 + y(a), Z(z0)], role, opt); } };
+  // wings: each half of the front wing is a separate piece that can be torn off
   // flat plate in the YZ plane at x, from side-view [s, y] points
   const wingPlate = (flag: number, x: number, pts: [number, number][], role: number) => {
     const P = pts.map(([s, y]) => [x, y, Z(s)] as V3), opt = { seed: 0.1, flag };
     for (let i = 1; i < P.length - 1; i++) g.tri(P[0], P[i], P[i + 1], role, opt);
   };
+  /** An aerofoil skinned through stations across the span: x, leading edge s and y, chord and pitch in radians. */
+  type Station = [x: number, s: number, y: number, chord: number, pitch: number];
+  const foil = (flag: number, at: Station[], role: (k: number, top: boolean) => number, thick = 0.1, tip = true) => {
+    const shape: [number, number][] = [[1, 0], [0.7, 0.42], [0.35, 0.78], [0.12, 0.7], [0, 0.18], [0.03, -0.12], [0.3, -0.04], [0.7, 0.06]];
+    const rings = at.map(([x, s, y, c, a]) => shape.map(([u, v]) => { const q = u * c, h = v * c * thick - Math.sin(Math.PI * u) * c * 0.06, cs = Math.cos(a), sn = Math.sin(a); return [x, y + q * sn + h * cs, Z(s + q * cs - h * sn)] as V3; }));
+    g.loft(rings, (i, j) => role(i, j < 4), { seed: 0.1, flag }, true, tip ? [K, K] : undefined);
+  };
   for (const [sx, flag] of [[-1, PART.WING_L], [1, PART.WING_R]] as const) {
-    const x0 = sx < 0 ? -0.96 : 0, x1 = sx < 0 ? 0 : 0.96;
-    // five stepped elements: carbon mainplane, then alternating team colours
-    slat(flag, x0, x1, -1.22, 0.075, -1.0, 0.09, 0.96, K, 0.045);
-    slat(flag, x0, x1, -1.16, 0.14, -0.92, 0.165, 0.955, A, 0.042);
-    slat(flag, x0, x1, -1.07, 0.205, -0.82, 0.235, 0.95, B, 0.036);
-    slat(flag, x0, x1, -0.97, 0.27, -0.7, 0.305, 0.94, C, 0.03);
-    slat(flag, x0, x1, -0.85, 0.345, -0.58, 0.385, 0.93, A, 0.022);
-    // sculpted endplate: white outer face, dark inner face, accent panel and canard
-    const ep: [number, number][] = [[-1.245, 0.055], [-0.98, 0.045], [-0.52, 0.055], [-0.45, 0.14], [-0.49, 0.34], [-0.61, 0.45], [-0.88, 0.45], [-1.13, 0.33], [-1.23, 0.18]];
-    wingPlate(flag, sx * 0.965, ep, B); wingPlate(flag, sx * 0.93, ep, K);
-    const outP = ep.map(([s, y]) => [sx * 0.965, y, Z(s)] as V3), inP = ep.map(([s, y]) => [sx * 0.93, y, Z(s)] as V3), opt = { seed: 0.1, flag };
-    for (let i = 0; i < ep.length; i++) { const j = (i + 1) % ep.length; g.quad(inP[i], outP[i], outP[j], inP[j], i === 0 || i === 1 ? K : B, opt); }
-    wingPlate(flag, sx * 0.968, [[-0.73, 0.21], [-0.5, 0.22], [-0.5, 0.34], [-0.62, 0.42], [-0.73, 0.39]], C);
-    g.quad([sx * 0.965, 0.405, Z(-0.86)], [sx * 1.055, 0.38, Z(-0.78)], [sx * 1.04, 0.395, Z(-0.7)], [sx * 0.965, 0.42, Z(-0.78)], K, opt);
-    g.box(sx * 0.965, 0.04, Z(-0.85), 0.03, 0.028, 0.78, B, opt);
+    const spans = [0, 0.12, 0.3, 0.5, 0.7, 0.86, 0.955], from = (n: number) => spans.slice(n);
+    /** Every element sweeps back and droops towards the tip, and the gaps between them stay even. */
+    const element = (list: number[], back: number, up: number, chord: number, pitch: number, role: (k: number, top: boolean) => number) => foil(flag, list.map((x) => { const t = x / 0.955; return [sx * x, -1.27 + back + 0.25 * t ** 1.5, 0.082 + up * (1 - 0.18 * t * t) + 0.05 * Math.cos(t * Math.PI * 0.5) ** 2 - 0.012 * t, chord * (1 - 0.2 * t * t), pitch * (1 - 0.25 * t)] as Station; }), role);
+    element(spans, 0, 0, 0.27, 0.05, () => K); element(spans, 0.18, 0.055, 0.21, 0.22, (_k, top) => (top ? A : K)); element(from(1), 0.325, 0.118, 0.19, 0.36, (k, top) => (top ? (k > 3 ? C : B) : K)); element(from(1), 0.455, 0.192, 0.17, 0.47, (k, top) => (top ? (k > 2 ? A : B) : K));
+    // endplate: rolls outwards and rises towards the wheel, with a footplate and a turning vane
+    const E = 9, plate2 = (inset: number) => Array.from({ length: E }, (_, i) => { const t = i / (E - 1), s = -1.06 + t * 0.62, top = 0.12 + 0.3 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.5) - 0.06 * t * t; return [0, 0.34, 0.68, 1].map((v) => { const y = 0.045 + (top - 0.045) * v; return [sx * (0.957 + 0.05 * t * (1 - v) + 0.035 * t * t + 0.02 * v * v - inset), y, Z(s + 0.05 * (1 - v))] as V3; }); });
+    const outer = plate2(0), inner = plate2(0.014), opt = { seed: 0.1, flag };
+    for (let i = 0; i < E - 1; i++) for (let j = 0; j < 3; j++) { g.quad(outer[i][j], outer[i + 1][j], outer[i + 1][j + 1], outer[i][j + 1], i > 4 && j === 1 ? C : B, opt); g.quad(inner[i][j], inner[i][j + 1], inner[i + 1][j + 1], inner[i + 1][j], K, opt); if (j === 2) g.quad(outer[i][3], outer[i + 1][3], inner[i + 1][3], inner[i][3], K, opt); }
+    g.quad(outer[E - 1][0], inner[E - 1][0], inner[E - 1][3], outer[E - 1][3], K, opt); g.quad(outer[0][0], outer[0][3], inner[0][3], inner[0][0], K, opt);
+    for (let i = 1; i < E - 1; i++) { const a = outer[i][0], b = outer[i + 1][0], w = (k: number) => sx * 0.075 * Math.sin((k / (E - 1)) * Math.PI * 0.75); g.quad(a, b, [b[0] + w(i + 1), 0.05, b[2]], [a[0] + w(i), 0.05, a[2]], K, opt); }
+    foil(flag, [[sx * 0.985, -0.88, 0.3, 0.2, 0.3], [sx * 1.03, -0.84, 0.31, 0.16, 0.34], [sx * 1.06, -0.8, 0.325, 0.1, 0.36]], () => K);
+    for (const x of [0.3, 0.6]) g.tube([[sx * x, 0.16 + 0.05 * (1 - x), Z(-0.96 + x * 0.12)], [sx * x, 0.27 + 0.03 * (1 - x), Z(-0.78 + x * 0.12)]], 0.009, ROLE.LIGHTMETAL, 5, opt); // slot-gap brackets
+    g.box(sx * 0.2, 0.235, Z(-0.72), 0.026, 0.05, 0.12, K, opt); // flap adjuster
   }
   // nose pillars holding the front wing
   for (const x of [-0.085, 0.085]) g.tube([[x, 0.24, Z(-0.78)], [x, 0.2, Z(-0.95)], [x, 0.155, Z(-1.08)], [x, 0.125, Z(-1.13)]], 0.018, K, 5, { seed: 0.1, flag: PART.NOSE });
   // rear wing (detachable)
   const rw = { seed: 0.1, flag: PART.REAR_WING };
-  slat(PART.REAR_WING, -0.49, 0.49, 3.93, 0.83, 4.2, 0.87, 0.49, K, 0, 0.025); slat(PART.REAR_WING, -0.49, 0.49, 4.16, 0.88, 4.36, 1.01, 0.49, A, 0, 0.024);
-  slat(PART.REAR_WING, -0.42, 0.42, 4.02, 0.5, 4.22, 0.56, 0.42, K, 0, 0.02);
+  { const X = [-0.5, -0.46, -0.36, -0.18, 0, 0.18, 0.36, 0.46, 0.5], dip = (x: number) => 0.055 * Math.max(0, (Math.abs(x) - 0.28) / 0.22) ** 2; const F = PART.REAR_WING;
+    foil(F, X.map((x) => [x, 3.92, 0.845 - dip(x) + 0.018 * (1 - (x / 0.5) ** 2), 0.3, 0.12]), (_k, top) => (top ? K : K), 0.12); foil(F, X.map((x) => [x, 4.185, 0.905 - dip(x) * 0.7, 0.2, 0.56]), (_k, top) => (top ? A : K), 0.11); foil(F, [-0.4, -0.2, 0, 0.2, 0.4].map((x) => [x, 4.0, 0.505, 0.22, 0.26]), () => K, 0.1); foil(F, [-0.36, -0.18, 0, 0.18, 0.36].map((x) => [x, 4.17, 0.565, 0.13, 0.5]), () => K, 0.1); }
   g.quad([-0.48, 1.01, Z(4.36)], [0.48, 1.01, Z(4.36)], [0.48, 1.05, Z(4.378)], [-0.48, 1.05, Z(4.378)], K, rw);
   g.quad([-0.47, 0.89, Z(4.37)], [0.47, 0.89, Z(4.37)], [0.47, 1.01, Z(4.37)], [-0.47, 1.01, Z(4.37)], A, { flag: PART.SPONSOR, uv: [[0, 0], [1, 0], [1, 1], [0, 1]], role2: B, seed: 0.1 });
   // DRS actuator pod and linkage on the upper flap
@@ -204,32 +203,19 @@ export function buildCar(design = 0) {
   number(g, [0, 0.48, Z(-0.2)], [1, 0, 0], [0, 0.166, -1], design === 2 ? B : A, 0.145, 0.16, PART.NUM_NOSE);
   // wheels and suspension
   const wheel = (part: number, x: number, s: number, w: number, r: number) => {
-    const o = { seed: 0.85, flag: part }; g.at(x, r, Z(s)); const T = 24, P: [number, number, number][] = [[-w / 2, r * 0.6, ROLE.TYRE], [-w / 2, r * 0.9, ROLE.TYRE], [-w / 2 + 0.035, r * 0.985, ROLE.TYRE], [0, r, ROLE.TYRE], [w / 2 - 0.035, r * 0.985, ROLE.TYRE], [w / 2, r * 0.9, ROLE.TYRE], [w / 2, r * 0.6, ROLE.TYRE]];
-    for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; const na: V3 = [i === 0 || i === 5 ? Math.sign(a[0] || 1) : 0, 0, 0], flat = i === 0 || i === 5;
+    const o = { seed: 0.85, flag: part }; g.at(x, r, Z(s)); const T = 32, q = w / 2, P: [number, number][] = [[-q * 0.86, r * 0.62], [-q, r * 0.72], [-q, r * 0.88], [-q + 0.016, r * 0.955], [-q + 0.05, r * 0.99], [0, r], [q - 0.05, r * 0.99], [q - 0.016, r * 0.955], [q, r * 0.88], [q, r * 0.72], [q * 0.86, r * 0.62]];
+    const slope = (i: number): [number, number] => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }; // outward, along and away from the axle
+    for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], [ax, ar] = slope(i), [bx, br] = slope(i + 1);
       for (let k = 0; k < T; k++) { const t0 = (k / T) * Math.PI * 2, t1 = ((k + 1) / T) * Math.PI * 2, c0 = Math.cos(t0), s0 = Math.sin(t0), c1 = Math.cos(t1), s1 = Math.sin(t1);
-        const e = i === 1 ? -0.7 : i === 4 ? 0.7 : 0, l = Math.hypot(1, e);
-        const n0: V3 = flat ? na : [e / l, c0 / l, s0 / l], n1: V3 = flat ? na : [e / l, c1 / l, s1 / l];
-        g.quad([a[0], c0 * a[1], s0 * a[1]], [a[0], c1 * a[1], s1 * a[1]], [b[0], c1 * b[1], s1 * b[1]], [b[0], c0 * b[1], s0 * b[1]], a[2], o, [n0, n1, n1, n0]); } }
-    // side faces: branded sidewall band, alloy rim lip, dark barrel, ten spokes, brake disc, caliper and centre lock
+        g.quad([a[0], c0 * a[1], s0 * a[1]], [a[0], c1 * a[1], s1 * a[1]], [b[0], c1 * b[1], s1 * b[1]], [b[0], c0 * b[1], s0 * b[1]], ROLE.TYRE, o, [[ax, c0 * ar, s0 * ar], [ax, c1 * ar, s1 * ar], [bx, c1 * br, s1 * br], [bx, c0 * br, s0 * br]]); } }
+    // side faces: rim, a turbine cover with raked blades, the brake disc glowing behind it, caliper and centre lock
     for (const side of [1, -1]) {
-      const p = (t: number, rr: number, xx: number): V3 => [xx, Math.cos(t) * rr, Math.sin(t) * rr];
-      const X = side * (w / 2 + 0.002), xl = side * (w / 2 - 0.01), xd = side * (w / 2 - 0.055), xb = side * (w / 2 - 0.085), xs = side * (w / 2 - 0.032), xh = side * (w / 2 - 0.016), xn = side * (w / 2 + 0.004);
-      for (let k = 0; k < T; k++) {
-        const t0 = (k / T) * Math.PI * 2, t1 = ((k + 1) / T) * Math.PI * 2;
-        g.quad(p(t0, r * 0.79, X), p(t1, r * 0.79, X), p(t1, r * 0.845, X), p(t0, r * 0.845, X), k % 12 < 8 ? ROLE.ACC2 : ROLE.TYRE, o);
-        g.quad(p(t0, r * 0.545, xl), p(t1, r * 0.545, xl), p(t1, r * 0.6, xl), p(t0, r * 0.6, xl), ROLE.LIGHTMETAL, o);
-        g.tri(p(0, 0, xd), p(t0, r * 0.545, xd), p(t1, r * 0.545, xd), K, o);
-        g.quad(p(t0, r * 0.2, xb), p(t1, r * 0.2, xb), p(t1, r * 0.44, xb), p(t0, r * 0.44, xb), k % 3 === 0 ? ROLE.LIGHTMETAL : ROLE.METAL, o);
-      }
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2 + 0.31, r0 = r * 0.14, r1 = r * 0.548, w0 = 0.013 / r0, w1 = 0.019 / r1;
-        g.quad(p(a - w0, r0, xs), p(a + w0, r0, xs), p(a + w1, r1, xs), p(a - w1, r1, xs), k % 2 ? ROLE.METAL : ROLE.LIGHTMETAL, o);
-      }
-      for (let k = 0; k < 8; k++) { const t0 = (k / 8) * Math.PI * 2, t1 = ((k + 1) / 8) * Math.PI * 2; g.tri(p(0, 0, xh), p(t0, r * 0.14, xh), p(t1, r * 0.14, xh), k % 2 ? ROLE.METAL : ROLE.CARBON, o); }
-      for (let k = 0; k < 6; k++) { const t0 = (k / 6) * Math.PI * 2, t1 = ((k + 1) / 6) * Math.PI * 2; g.tri(p(0, 0, xn), p(t1, r * 0.05, xh), p(t0, r * 0.05, xh), k % 2 ? ROLE.METAL : ROLE.LIGHTMETAL, o); }
-      g.tri(p(0.3, r * 0.022, xn), p(2.4, r * 0.022, xn), p(4.5, r * 0.022, xn), ROLE.ACC1, o);
-      const xc = side * (w / 2 - 0.062);
-      for (let k = 0; k < 3; k++) { const t0 = 0.38 + (k / 3) * 0.76, t1 = 0.38 + ((k + 1) / 3) * 0.76; g.quad(p(t0, r * 0.27, xc), p(t1, r * 0.27, xc), p(t1, r * 0.46, xc), p(t0, r * 0.46, xc), ROLE.ACC1, o); }
+      const p = (t: number, rr: number, xx: number): V3 => [side * (w / 2 + xx), Math.cos(t) * rr, Math.sin(t) * rr], face: V3 = [side, 0, 0], tau = Math.PI * 2;
+      const hoop = (r0: number, x0: number, r1: number, x1: number, role: number) => { const l = Math.hypot(r1 - r0, x1 - x0) || 1, nx = (side * Math.abs(r1 - r0)) / l, nr = ((x1 - x0) * Math.sign(r1 - r0)) / -l; for (let k = 0; k < T; k++) { const t0 = (k / T) * tau, t1 = ((k + 1) / T) * tau, n0: V3 = [nx, Math.cos(t0) * nr, Math.sin(t0) * nr], n1: V3 = [nx, Math.cos(t1) * nr, Math.sin(t1) * nr]; g.quad(p(t0, r0, x0), p(t1, r0, x0), p(t1, r1, x1), p(t0, r1, x1), role, o, [n0, n1, n1, n0]); } };
+      hoop(r * 0.625, -0.02, r * 0.575, -0.008, ROLE.METAL); hoop(r * 0.575, -0.008, r * 0.5, -0.02, B); hoop(r * 0.5, -0.02, r * 0.485, -0.05, K); hoop(r * 0.44, -0.082, r * 0.19, -0.082, ROLE.LIGHTMETAL); hoop(r * 0.5, -0.1, 0.001, -0.1, K); hoop(r * 0.2, -0.022, r * 0.11, -0.006, K); hoop(r * 0.11, -0.006, 0.001, -0.004, side > 0 === x > 0 ? ROLE.ACC1 : ROLE.METAL);
+      const n = 12; for (let k = 0; k < n; k++) { const a = (k / n) * tau, turn = 0.3, wide = 0.36; g.quad(p(a, r * 0.19, -0.022), p(a + wide * 0.86, r * 0.19, -0.03), p(a + turn + wide, r * 0.495, -0.034), p(a + turn, r * 0.495, -0.019), k % 3 === 0 ? C : K, o, [face, face, face, face]); }
+      for (let k = 0; k < 6; k++) { const t0 = (k / 6) * tau, t1 = ((k + 1) / 6) * tau; g.quad(p(t0, r * 0.052, 0.012), p(t1, r * 0.052, 0.012), p(t1, r * 0.06, -0.006), p(t0, r * 0.06, -0.006), ROLE.LIGHTMETAL, o); g.tri(p(0, 0, 0.012), p(t0, r * 0.052, 0.012), p(t1, r * 0.052, 0.012), ROLE.METAL, o); }
+      for (let k = 0; k < 4; k++) { const t0 = 0.38 + k * 0.2, t1 = t0 + 0.2; g.quad(p(t0, r * 0.25, -0.066), p(t1, r * 0.25, -0.066), p(t1, r * 0.46, -0.066), p(t0, r * 0.46, -0.066), ROLE.ACC1, o); }
     }
     g.pop();
   };
@@ -241,7 +227,7 @@ export function buildCar(design = 0) {
     g.box(x * 0.615, 0.3, Z(-0.26), 0.065, 0.1, 0.03, ROLE.METAL, o);
     g.box(x * 0.61, 0.2, Z(3.5), 0.07, 0.34, 0.22, K, o);
     g.box(x * 0.585, 0.27, Z(3.24), 0.08, 0.14, 0.22, K, o);
-    const arm = (a: V3, b: V3) => g.tube([a, b], 0.016, K, 4, o);
+    const arm = (a: V3, b: V3) => { const e = 0.034, h = 0.009, at = (q: V3): V3[] => [[q[0], q[1], q[2] - e], [q[0], q[1] + h, q[2] - e * 0.2], [q[0], q[1], q[2] + e], [q[0], q[1] - h, q[2] - e * 0.2]]; g.loft([at(a), at(b)], () => K, o); };
     arm([x * 0.16, 0.44, Z(-0.2)], [x * 0.7, 0.46, Z(0)]); arm([x * 0.2, 0.46, Z(0.38)], [x * 0.7, 0.46, Z(0)]); arm([x * 0.15, 0.22, Z(-0.2)], [x * 0.7, 0.24, Z(0)]); arm([x * 0.2, 0.2, Z(0.42)], [x * 0.7, 0.24, Z(0)]); arm([x * 0.2, 0.5, Z(0.12)], [x * 0.68, 0.27, Z(0)]);
     arm([x * 0.15, 0.45, Z(3.1)], [x * 0.62, 0.48, Z(3.5)]); arm([x * 0.1, 0.42, Z(3.85)], [x * 0.62, 0.48, Z(3.5)]); arm([x * 0.15, 0.2, Z(3.1)], [x * 0.62, 0.22, Z(3.5)]); arm([x * 0.1, 0.22, Z(3.85)], [x * 0.62, 0.22, Z(3.5)]);
   }

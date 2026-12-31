@@ -365,10 +365,11 @@ function frame(dt: number, draw = true) {
     if (wide) cam.rotateY(Math.atan(0.2 * cam.aspect * Math.tan((cam.fov * Math.PI) / 360))); else cam.rotateX(-Math.atan(0.5 * Math.tan((cam.fov * Math.PI) / 360)));
     look.time.value = shotTime; eye.set(p.x, p.h, -p.y);
   } else if (posing) {
+    const out = screen === 'results' ? (session.position <= 3 ? 'cheer' : 'stand') : screen === 'home' || (screen === 'garage' && part === 'paint') ? 'stand' : null; stage.driver(out); look.inside.value = out ? 1 : 0; // out of the car, so not in it
     if (!still) { showTime += dt; resultTime += dt; } look.time.value = showTime;
     frameShowroom(cam, showroom, p, screen === 'garage' ? part : screen === 'results' ? 'results' : 'home', screen === 'results' ? resultTime : showTime, dt, still); eye.set(p.x, p.h, -p.y);
   } else {
-    showroom.ready = false; rig.update(cam, session.player, p, time, running ? dt : 0, input.lookBack);
+    stage.driver(null); showroom.ready = false; rig.update(cam, session.player, p, time, running ? dt : 0, input.lookBack);
     if (!running && wide) cam.rotateY(Math.atan(0.3 * cam.aspect * Math.tan((cam.fov * Math.PI) / 360))); // beside the wall of choices, not behind it
     if (settings.view === 'tv') { eye.set(p.x, p.h, -p.y); lens = Math.min(1, Math.tan((cam.fov * Math.PI) / 360) / 0.577); } else eye.copy(cam.position);
   }
