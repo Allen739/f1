@@ -53,6 +53,10 @@ import type { Purpose, RunState, ScreenName, Tab } from './ui/screens.ts';
 import { loadSettings, saveSettings, type PadBindings, type Settings } from './ui/settings.ts';
 import { Touch } from './ui/touch.ts';
 import { attachProbe, refreshProbe, type ProbeParts } from './probe.ts';
+import { inject } from '@vercel/analytics';
+
+// Initialize Vercel Analytics
+inject();
 
 const query = new URLSearchParams(location.search),
   canvas = document.querySelector('canvas')!,
