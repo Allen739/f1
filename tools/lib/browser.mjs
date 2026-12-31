@@ -42,7 +42,8 @@ export async function open(kind = 'gl', size = process.env.SIZE ?? '1920x1080', 
   const page = await context.newPage();
   const problems = [];
   page.on('console', (m) => {
-    if (['error', 'warning'].includes(m.type()) && !NOISE.test(m.text())) problems.push(m.text().slice(0, 1500));
+    if (['error', 'warning'].includes(m.type()) && !NOISE.test(m.text()))
+      problems.push(m.text().slice(0, 1500));
   });
   page.on('pageerror', (e) => problems.push(`PAGE ${String(e.stack ?? e).slice(0, 900)}`));
   return { browser, context, page, problems };

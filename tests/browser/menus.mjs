@@ -72,7 +72,10 @@ await page.mouse.down();
 await page.mouse.move(bar.x + bar.width * 0.9, bar.y + bar.height / 2, { steps: 6 });
 await page.mouse.up();
 await pause(150);
-ok('a bar can be dragged', (await settings()).sensitivity > start + 0.3, [start, (await settings()).sensitivity]);
+ok('a bar can be dragged', (await settings()).sensitivity > start + 0.3, [
+  start,
+  (await settings()).sensitivity,
+]);
 for (const [tab, first] of [
   ['controls', 'deadzone'],
   ['picture', 'quality'],
@@ -83,7 +86,11 @@ for (const [tab, first] of [
 }
 await press('q', 2);
 await open('bind:camera');
-ok('changing a gamepad button waits for a press', /press/i.test(await text('bind:camera')), await text('bind:camera'));
+ok(
+  'changing a gamepad button waits for a press',
+  /press/i.test(await text('bind:camera')),
+  await text('bind:camera'),
+);
 await press('Escape');
 ok('Escape cancels it and stays on the page', (await showing()) === 'options');
 
@@ -96,26 +103,42 @@ await page.evaluate(() =>
 await open('go:garage');
 await open('buy:aero');
 const bought = await page.evaluate(() => window.aftergrid.career());
-ok('buying a part takes the credits and fits it', bought.credits < 5000 && bought.upgrades.aero === 1, bought.credits);
+ok(
+  'buying a part takes the credits and fits it',
+  bought.credits < 5000 && bought.upgrades.aero === 1,
+  bought.credits,
+);
 await control('paint').hover();
 await pause(200);
 await open('wear:harbour');
-ok('a paint is worn straight away', (await page.evaluate(() => window.aftergrid.career().paint)) === 'harbour');
+ok(
+  'a paint is worn straight away',
+  (await page.evaluate(() => window.aftergrid.career().paint)) === 'harbour',
+);
 
 // season
 await home();
 await open('go:season');
 ok('the season page offers qualifying and the race', (await control('season:qualify').count()) === 1);
 const standings = await page.locator('.menu .view').textContent();
-ok('all eight teams are in the standings', TEAMS.every((team) => standings.includes(team.name)), standings);
+ok(
+  'all eight teams are in the standings',
+  TEAMS.every((team) => standings.includes(team.name)),
+  standings,
+);
 
 // everything survives a reload
 await page.reload();
 await waitForMenu(page);
-const kept = await page.evaluate(() => ({ career: window.aftergrid.career(), settings: window.aftergrid.settings }));
+const kept = await page.evaluate(() => ({
+  career: window.aftergrid.career(),
+  settings: window.aftergrid.settings,
+}));
 ok(
   'credits, parts, paint and settings survive a reload',
-  kept.career.paint === 'harbour' && kept.career.upgrades.aero === 1 && kept.settings.sensitivity > start + 0.3,
+  kept.career.paint === 'harbour' &&
+    kept.career.upgrades.aero === 1 &&
+    kept.settings.sensitivity > start + 0.3,
   [kept.career.paint, kept.career.upgrades, kept.settings.sensitivity],
 );
 

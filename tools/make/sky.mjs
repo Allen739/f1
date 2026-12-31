@@ -3,8 +3,11 @@
 // The picture holds four grey bands, top to bottom: lit by a low sun, lit by a high sun, how much cloud covers the sky, and light from the open sky.
 import { writeFileSync } from 'node:fs';
 import { open } from '../lib/browser.mjs';
-const W = 2048, H = 512, TILE = 64;
-const { browser, page } = await open('gl', '640x360'); await page.goto('about:blank');
+const W = 2048,
+  H = 512,
+  TILE = 64;
+const { browser, page } = await open('gl', '640x360');
+await page.goto('about:blank');
 const FRAG = `#version 300 es
 precision highp float; precision highp int; out vec4 o; uniform vec2 at; const float PI = 3.14159265;
 uint h3(uvec3 p){ p = p*1664525u+1013904223u; p.x+=p.y*p.z; p.y+=p.z*p.x; p.z+=p.x*p.y; p^=p>>16u; p.x+=p.y*p.z; return p.x; }
@@ -37,20 +40,134 @@ void main(){
   float A=1.-T, k=1./max(A,1e-3); far*=k; A*=exp(-max(0.,far-7000.)/26000.)*smoothstep(0.,.05,uv.y)*(1.-smoothstep(.9,.985,uv.y));
   o=vec4(lo*k,hi*k,A,am*k);
 }`;
-const data = await page.evaluate(async ([FRAG, W, H, TILE]) => {
-  const c = new OffscreenCanvas(TILE, TILE), gl = c.getContext('webgl2'), sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; }, p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}')); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(p); gl.useProgram(p);
-  gl.getExtension('EXT_color_buffer_float'); const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, TILE, TILE); gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer()); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.viewport(0, 0, TILE, TILE);
-  const all = new Float32Array(W * H * 4), px = new Float32Array(TILE * TILE * 4), at = gl.getUniformLocation(p, 'at');
-  for (let y = 0; y < H; y += TILE) for (let x = 0; x < W; x += TILE) { gl.uniform2f(at, x, y); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, TILE, TILE, gl.RGBA, gl.FLOAT, px); for (let j = 0; j < TILE; j++) all.set(px.subarray(j * TILE * 4, (j + 1) * TILE * 4), ((y + j) * W + x) * 4); await new Promise((r) => setTimeout(r)); }
-  const state = { err: gl.getError(), fb: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE, nan: all.some(Number.isNaN), cover: all.filter((_, i) => i % 4 === 2).reduce((a, b) => a + b, 0) / (W * H), one: Array.from(all.slice((200 * W + 500) * 4, (200 * W + 500) * 4 + 4)) }; if (!(state.cover > 0.05)) throw new Error('empty sky ' + JSON.stringify(state));
-  // spread each cloud's light into the clear sky round it, coarser and coarser, so soft edges never pick up black
-  let level = { w: W, h: H, d: new Float32Array(W * H * 4) }; for (let i = 0; i < W * H; i++) { const a = Math.min(1, all[i * 4 + 2] * 3); for (const [k, q] of [[0, 0], [1, 1], [3, 2]]) level.d[i * 4 + q] = all[i * 4 + k] * a; level.d[i * 4 + 3] = a; }
-  const pyramid = [level]; while (level.h > 2) { const w = level.w / 2, h = level.h / 2, d = new Float32Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 4; k++) { const at = (X, Y) => level.d[(Y * level.w + X) * 4 + k]; d[(y * w + x) * 4 + k] = (at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1)) / 4; } level = { w, h, d }; pyramid.push(level); }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; let need = 1 - Math.min(1, all[i + 2] * 3); if (need < 0.01) continue; const sum = [0, 0, 0]; let got = 0; for (let l = 1; l < pyramid.length && got < 0.999; l++) { const p = pyramid[l], j = ((y >> l) * p.w + (x >> l)) * 4, a = Math.min(1, p.d[j + 3]); if (a <= 0) continue; const take = (1 - got) * Math.min(1, a * 1.5); for (let k = 0; k < 3; k++) sum[k] += (p.d[j + k] / p.d[j + 3]) * take; got += take; } if (got > 0) [0, 1, 3].forEach((k, q) => { all[i + k] = all[i + k] * (1 - need) + (sum[q] / got) * need; }); }
-  // stretch each band to use the full range
-  const top = [0, 1, 3].map((k) => { const v = []; for (let i = 0; i < W * H; i += 7) if (all[i * 4 + 2] > 0.3) v.push(all[i * 4 + k]); v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.995)] || 1; }), out = new OffscreenCanvas(W, H * 4), cx = out.getContext('2d'), im = cx.createImageData(W, H * 4);
-  [0, 1, 2, 3].forEach((k, band) => { const s = k === 2 ? 1 : top[k === 3 ? 2 : k]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, o = ((band * H + (H - 1 - y)) * W + x) * 4, v = Math.sqrt(Math.max(0, Math.min(1, all[i + k] / s))) * 255; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; } });
-  cx.putImageData(im, 0, 0); const b = await out.convertToBlob({ type: 'image/webp', quality: 0.86 }), buf = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s);
-}, [FRAG, W, H, TILE]);
-await browser.close(); const out = Buffer.from(data, 'base64'); writeFileSync(new URL('../../public/textures/clouds.webp', import.meta.url), out); console.log(`clouds.webp ${(out.length / 1024).toFixed(0)} kB`);
+const data = await page.evaluate(
+  async ([FRAG, W, H, TILE]) => {
+    const c = new OffscreenCanvas(TILE, TILE),
+      gl = c.getContext('webgl2'),
+      sh = (t, s) => {
+        const x = gl.createShader(t);
+        gl.shaderSource(x, s);
+        gl.compileShader(x);
+        if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x));
+        return x;
+      },
+      p = gl.createProgram();
+    gl.attachShader(
+      p,
+      sh(
+        gl.VERTEX_SHADER,
+        '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}',
+      ),
+    );
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(p);
+    gl.useProgram(p);
+    gl.getExtension('EXT_color_buffer_float');
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, TILE, TILE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.viewport(0, 0, TILE, TILE);
+    const all = new Float32Array(W * H * 4),
+      px = new Float32Array(TILE * TILE * 4),
+      at = gl.getUniformLocation(p, 'at');
+    for (let y = 0; y < H; y += TILE)
+      for (let x = 0; x < W; x += TILE) {
+        gl.uniform2f(at, x, y);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, TILE, TILE, gl.RGBA, gl.FLOAT, px);
+        for (let j = 0; j < TILE; j++)
+          all.set(px.subarray(j * TILE * 4, (j + 1) * TILE * 4), ((y + j) * W + x) * 4);
+        await new Promise((r) => setTimeout(r));
+      }
+    const state = {
+      err: gl.getError(),
+      fb: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE,
+      nan: all.some(Number.isNaN),
+      cover: all.filter((_, i) => i % 4 === 2).reduce((a, b) => a + b, 0) / (W * H),
+      one: Array.from(all.slice((200 * W + 500) * 4, (200 * W + 500) * 4 + 4)),
+    };
+    if (!(state.cover > 0.05)) throw new Error('empty sky ' + JSON.stringify(state));
+    // spread each cloud's light into the clear sky round it, coarser and coarser, so soft edges never pick up black
+    let level = { w: W, h: H, d: new Float32Array(W * H * 4) };
+    for (let i = 0; i < W * H; i++) {
+      const a = Math.min(1, all[i * 4 + 2] * 3);
+      for (const [k, q] of [
+        [0, 0],
+        [1, 1],
+        [3, 2],
+      ])
+        level.d[i * 4 + q] = all[i * 4 + k] * a;
+      level.d[i * 4 + 3] = a;
+    }
+    const pyramid = [level];
+    while (level.h > 2) {
+      const w = level.w / 2,
+        h = level.h / 2,
+        d = new Float32Array(w * h * 4);
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++)
+          for (let k = 0; k < 4; k++) {
+            const at = (X, Y) => level.d[(Y * level.w + X) * 4 + k];
+            d[(y * w + x) * 4 + k] =
+              (at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1)) / 4;
+          }
+      level = { w, h, d };
+      pyramid.push(level);
+    }
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        let need = 1 - Math.min(1, all[i + 2] * 3);
+        if (need < 0.01) continue;
+        const sum = [0, 0, 0];
+        let got = 0;
+        for (let l = 1; l < pyramid.length && got < 0.999; l++) {
+          const p = pyramid[l],
+            j = ((y >> l) * p.w + (x >> l)) * 4,
+            a = Math.min(1, p.d[j + 3]);
+          if (a <= 0) continue;
+          const take = (1 - got) * Math.min(1, a * 1.5);
+          for (let k = 0; k < 3; k++) sum[k] += (p.d[j + k] / p.d[j + 3]) * take;
+          got += take;
+        }
+        if (got > 0)
+          [0, 1, 3].forEach((k, q) => {
+            all[i + k] = all[i + k] * (1 - need) + (sum[q] / got) * need;
+          });
+      }
+    // stretch each band to use the full range
+    const top = [0, 1, 3].map((k) => {
+        const v = [];
+        for (let i = 0; i < W * H; i += 7) if (all[i * 4 + 2] > 0.3) v.push(all[i * 4 + k]);
+        v.sort((a, b) => a - b);
+        return v[Math.floor(v.length * 0.995)] || 1;
+      }),
+      out = new OffscreenCanvas(W, H * 4),
+      cx = out.getContext('2d'),
+      im = cx.createImageData(W, H * 4);
+    [0, 1, 2, 3].forEach((k, band) => {
+      const s = k === 2 ? 1 : top[k === 3 ? 2 : k];
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4,
+            o = ((band * H + (H - 1 - y)) * W + x) * 4,
+            v = Math.sqrt(Math.max(0, Math.min(1, all[i + k] / s))) * 255;
+          im.data[o] = im.data[o + 1] = im.data[o + 2] = v;
+          im.data[o + 3] = 255;
+        }
+    });
+    cx.putImageData(im, 0, 0);
+    const b = await out.convertToBlob({ type: 'image/webp', quality: 0.86 }),
+      buf = new Uint8Array(await b.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192));
+    return btoa(s);
+  },
+  [FRAG, W, H, TILE],
+);
+await browser.close();
+const out = Buffer.from(data, 'base64');
+writeFileSync(new URL('../../public/textures/clouds.webp', import.meta.url), out);
+console.log(`clouds.webp ${(out.length / 1024).toFixed(0)} kB`);

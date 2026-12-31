@@ -14,8 +14,18 @@ export const LAPS = [1, 3, 5, 8, 12];
 export const DAMAGE_SCALE: Record<Damage, number> = { Full: 1, Light: 0.4, Off: 0 };
 
 export type RaceSetup = {
-  laps: number; /** Grid slot, 1 at the front to 8 at the back. */ slot: number;
-  difficulty: Difficulty; weather: Weather; damage: Damage;
+  laps: number;
+  /** Grid slot, 1 at the front to 8 at the back. */ slot: number;
+  difficulty: Difficulty;
+  weather: Weather;
+  damage: Damage;
   /** Extra pace the rivals have found, as a share. Grows from season to season. */ edge: number;
 };
-export const defaultSetup = (): RaceSetup => ({ laps: 3, slot: 6, difficulty: 'Pro', weather: 'Dry', damage: 'Full', edge: 0 });
+export const defaultSetup = (): RaceSetup => ({
+  laps: 3,
+  slot: 6,
+  difficulty: 'Pro',
+  weather: 'Dry',
+  damage: 'Full',
+  edge: 0,
+});

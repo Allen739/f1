@@ -50,8 +50,13 @@ for (const [name, size] of LAYOUTS) {
       }),
     BOXES,
   );
-  ok('gear buttons appear with automatic gears off', boxes.some((b) => b.selector === '.tgears'));
-  const outside = boxes.filter((b) => b.left < -1 || b.top < -1 || b.right > width + 1 || b.bottom > height + 1);
+  ok(
+    'gear buttons appear with automatic gears off',
+    boxes.some((b) => b.selector === '.tgears'),
+  );
+  const outside = boxes.filter(
+    (b) => b.left < -1 || b.top < -1 || b.right > width + 1 || b.bottom > height + 1,
+  );
   ok('everything is on the screen', outside.length === 0, outside);
   const clashes = boxes.flatMap((a, i) =>
     boxes
@@ -77,7 +82,11 @@ for (const [name, size] of LAYOUTS) {
   await touch('.tboost', 'pointerdown', 13);
   await pause(700);
   const both = await page.evaluate(() => ({ ...window.aftergrid.input() }));
-  ok('throttle, steering and boost work together', both.throttle > 0.9 && both.steer > 0.2 && both.boost, both);
+  ok(
+    'throttle, steering and boost work together',
+    both.throttle > 0.9 && both.steer > 0.2 && both.boost,
+    both,
+  );
   for (const [selector, id] of [
     ['.tgas', 11],
     ['.tleft', 12],

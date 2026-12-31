@@ -8,7 +8,9 @@ export function checklist(title) {
   function ok(name, pass, got = '') {
     total += 1;
     if (!pass) failed += 1;
-    console.log(`  ${pass ? 'ok  ' : 'FAIL'} ${name}${pass || got === '' ? '' : `  got ${JSON.stringify(got)}`}`);
+    console.log(
+      `  ${pass ? 'ok  ' : 'FAIL'} ${name}${pass || got === '' ? '' : `  got ${JSON.stringify(got)}`}`,
+    );
   }
 
   /** Check that the page printed no errors or warnings, close the browser and report. */

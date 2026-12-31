@@ -15,10 +15,14 @@ for (const { id, name } of VENUES) {
     game.use('go:look', 0);
     game.use(`pick:${venue}`, 0);
   }, id);
-  await page.waitForFunction((venue) => {
-    const game = window.aftergrid;
-    return game?.menu.showing === 'look' && game.session.circuit.venue.id === venue;
-  }, id, { timeout: 120_000 });
+  await page.waitForFunction(
+    (venue) => {
+      const game = window.aftergrid;
+      return game?.menu.showing === 'look' && game.session.circuit.venue.id === venue;
+    },
+    id,
+    { timeout: 120_000 },
+  );
   const views = [];
   for (let i = 0; i < 4; i++) {
     await page.waitForTimeout(500);
@@ -37,7 +41,11 @@ for (const { id, name } of VENUES) {
     }, weather);
     const now = await summary();
     ok(`${name}: twenty seconds of racing, ${weather.toLowerCase()}`, now.venue === id && now.kmh > 40, now);
-    ok(`${name}: the road is ${weather.toLowerCase()}`, weather === 'Wet' ? now.wet > 0.5 : now.wet === 0, now.wet);
+    ok(
+      `${name}: the road is ${weather.toLowerCase()}`,
+      weather === 'Wet' ? now.wet > 0.5 : now.wet === 0,
+      now.wet,
+    );
     await page.evaluate(() => (window.aftergrid.state.auto = false));
   }
 }

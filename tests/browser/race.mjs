@@ -95,9 +95,15 @@ for (let i = 0; i < 30 && (await read()).screen !== 'results'; i++) {
   await pause(100);
 }
 now = await read();
-ok('three laps end on the result page', now.screen === 'results' && now.laps.length === 3, [now.screen, now.laps]);
+ok('three laps end on the result page', now.screen === 'results' && now.laps.length === 3, [
+  now.screen,
+  now.laps,
+]);
 const sheet = await page.locator('.menu').textContent();
-ok('the result names every driver', TEAMS.every((team) => sheet.includes(team.name)));
+ok(
+  'the result names every driver',
+  TEAMS.every((team) => sheet.includes(team.name)),
+);
 await page.evaluate(() => (window.aftergrid.state.auto = false));
 await page.locator('.menu [data-k="restart"]').click();
 await pause(400);

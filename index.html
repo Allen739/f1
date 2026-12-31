@@ -1,17 +1,29 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
-<title>Aftergrid</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -5 32.4 32'%3E%3Crect x='-4' y='-5' width='32.4' height='32' rx='7'/%3E%3Cpath fill='%23ff5a4c' d='M0 22L11 0H20.5L21.6 6.2H15.3L7.2 22zM12.6 8.7H22.05L23 14.1H9.8zM16.7 16.6H23.45L24.4 22H17.35z'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/src/ui/style.css">
-<link rel="stylesheet" href="/src/ui/menu.css">
-</head>
-<body>
-<canvas id="view" tabindex="0" aria-label="Aftergrid race view" aria-describedby="sr-help">Aftergrid circuit: races against seven rivals, qualifying and time trials.</canvas>
-<p id="sr-help" class="sr">Aftergrid is a motor race on three circuits: Port Maren, Estadio Sol and Pinar Airfield. The menus are lists: up and down arrows choose a line, left and right change its value, Enter selects and Escape goes back. While driving, the arrow keys or W A S D steer, accelerate and brake; X is the battery boost; C changes camera; R repairs the car and puts it back on the road for 3 seconds; B looks behind; P or Escape pauses. A gamepad works everywhere, and touch screens get on-screen controls.</p>
-<div id="ui"></div>
-<script type="module" src="/src/main.ts"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>Aftergrid</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -5 32.4 32'%3E%3Crect x='-4' y='-5' width='32.4' height='32' rx='7'/%3E%3Cpath fill='%23ff5a4c' d='M0 22L11 0H20.5L21.6 6.2H15.3L7.2 22zM12.6 8.7H22.05L23 14.1H9.8zM16.7 16.6H23.45L24.4 22H17.35z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+    <link rel="stylesheet" href="/src/ui/menu.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="Aftergrid race view" aria-describedby="sr-help"
+      >Aftergrid circuit: races against seven rivals, qualifying and time trials.</canvas
+    >
+    <p id="sr-help" class="sr">
+      Aftergrid is a motor race on three circuits: Port Maren, Estadio Sol and Pinar Airfield. The menus are
+      lists: up and down arrows choose a line, left and right change its value, Enter selects and Escape goes
+      back. While driving, the arrow keys or W A S D steer, accelerate and brake; X is the battery boost; C
+      changes camera; R repairs the car and puts it back on the road for 3 seconds; B looks behind; P or
+      Escape pauses. A gamepad works everywhere, and touch screens get on-screen controls.
+    </p>
+    <div id="ui"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>
