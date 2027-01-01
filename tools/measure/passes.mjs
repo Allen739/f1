@@ -1,13 +1,11 @@
 // Where a frame's time goes, pass by pass: node tools/measure/passes.mjs gl|gpu [seconds into the lap] [venue] [light]
-import { open, URL_BASE } from '../lib/browser.mjs';
-const [, , kind, at = '64'] = process.argv,
-  { browser, page } = await open(kind);
-await page.goto(URL_BASE + '?fixed' + (process.argv[4] ? `&venue=${process.argv[4]}` : ''));
-await page.waitForFunction(() => window.aftergrid?.menu?.showing === 'home', null, { timeout: 50000 });
+import { openGame } from '../lib/browser.mjs';
+const [, , kind = 'gl', at = '64', venue = 'port-maren', light = 'Cycle'] = process.argv,
+  { browser, page } = await openGame(kind, undefined, `venue=${venue}&quality=high`);
 await page.evaluate((light) => {
   aftergrid.settings.light = light;
   return aftergrid.start('race', false);
-}, process.argv[5] ?? 'Cycle');
+}, light);
 console.log(
   kind,
   `${at}s`,
@@ -18,6 +16,9 @@ console.log(
         r = s.renderer;
       g.state.auto = true;
       g.skip(at);
+      // Finish with a full set of casters. The last frame of the drive may have drawn just one share.
+      s.refreshShadows();
+      g.frame(0);
       await g.finish();
       const time = async (f, n = 24, rounds = 3) => {
         let best = 1e9;
@@ -39,22 +40,21 @@ console.log(
       };
       const scene = () => {
           r.setRenderTarget(s.target);
-          r.clear();
           r.render(s.scene, s.camera);
         },
         out = {
+          backend: s.backend,
+          size: [s.target.width, s.target.height],
           frame: await time(() => g.frame(0)),
           ink: await time(() => s.ink.render(r)),
           scene: await time(scene),
         };
       out.carShadow = await time(() => {
         r.setRenderTarget(s.carMap);
-        r.clear();
         r.render(s.carCasters, s.carCam);
       });
       out.cityShadow = await time(() => {
-        r.setRenderTarget(s.sunMaps[0]);
-        r.clear();
+        r.setRenderTarget(s.sunMaps[1 - s.front]);
         r.render(s.casters, s.sunCam);
       });
       const without = {};

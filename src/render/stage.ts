@@ -120,9 +120,8 @@ export class Stage {
 
   private depthTarget(size: number) {
     const t = new THREE.RenderTarget(size, size, {
+        count: 0, // shadow casters only write depth
         depthBuffer: true,
-        format: THREE.RedFormat,
-        generateMipmaps: false,
       }),
       d = new THREE.DepthTexture(size, size, THREE.UnsignedShortType);
     d.compareFunction = THREE.LessEqualCompare;
@@ -249,17 +248,25 @@ export class Stage {
     this.addCrowd(city.fans);
     this.addCars();
     this.addBackdrop();
-    this.target = new THREE.RenderTarget(16, 16, {
+    this.target = this.sceneTarget();
+    this.ink = makeInk(this.target.texture);
+  }
+  private sceneTarget() {
+    const target = new THREE.RenderTarget(16, 16, {
       depthBuffer: true,
       samples: 4,
+      // Ink reads resolved RGBA only. Distance travels in alpha, and the scene starts fresh each frame.
+      resolveDepthBuffer: false,
+      storeMultisampledDepthBuffer: false,
+      storeMultisampledColorBuffer: false,
       generateMipmaps: false,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       type: THREE.UnsignedByteType,
     });
-    this.target.textures[0].name = 'output';
-    this.target.textures[0].colorSpace = THREE.NoColorSpace;
-    this.ink = makeInk(this.target.textures[0]);
+    target.texture.name = 'output';
+    target.texture.colorSpace = THREE.NoColorSpace;
+    return target;
   }
   /** Build every shader before the lights go out, so nothing hitches mid-corner. Everything is made visible once. */
   async warm(progress: (label: string, share: number) => void) {
@@ -554,16 +561,17 @@ export class Stage {
     if (this.share >= 0) {
       const back = 1 - this.front;
       r.setRenderTarget(this.sunMaps[back]);
-      if (this.share === 0) r.clear();
-      if (cut) {
+      // Three clears on render by default. Keep the depth written by earlier shares of this map.
+      if (!cut) for (const m of this.lit) m.share(this.share, SHARES);
+      const autoClear = r.autoClear;
+      r.autoClear = this.share === 0;
+      try {
         r.render(this.casters, this.sunCam);
-        this.share = SHARES;
-      } else {
-        for (const m of this.lit) m.share(this.share, SHARES);
-        r.render(this.casters, this.sunCam);
-        this.share++;
+      } finally {
+        r.autoClear = autoClear;
       }
-      if (this.share >= SHARES) {
+      this.share++;
+      if (cut || this.share >= SHARES) {
         this.front = back;
         this.share = -1;
         look.shadowM.value.copy(this.nextM);
@@ -583,13 +591,11 @@ export class Stage {
     );
     this.fitCars();
     r.setRenderTarget(this.carMap);
-    r.clear();
     r.render(this.carCasters, this.carCam);
     this.choose(this.seen, this.camera);
     if (this.everything) this.crowd?.sample();
     else this.crowd?.aim(this.frustum, this.camera.position, this.quality.crowd, this.quality.scale);
     r.setRenderTarget(this.target);
-    r.clear();
     r.render(this.scene, this.camera);
     this.ink.aim(this.camera);
     this.ink.render(r);

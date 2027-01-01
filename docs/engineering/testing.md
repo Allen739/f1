@@ -24,7 +24,11 @@ These use Node's own test runner, so there is no test framework to install. Node
 | [`rules.test.ts`](../../tests/rules.test.ts)       | Settings, records and careers survive a round trip, and damaged ones are rejected. Circuits are valid closed loops. Contact neither creates nor loses momentum. Races finish with a complete order. Damage, repairs, penalties and the battery follow the rules. A regular car can win on Pro from sixth on every circuit, but not at a cautious pace. |
 | [`season.test.ts`](../../tests/season.test.ts)     | Six rounds make a champion. Parts cost money and never reach the rivals. Qualifying gives the same rival times each time it is asked. Rain costs grip and rivals slow down for it. The ghost follows the saved lap.                                                                                                                                    |
 | [`corridor.test.ts`](../../tests/corridor.test.ts) | On every circuit, nothing solid stands inside the walls, and a car thrown at the walls stays inside them.                                                                                                                                                                                                                                              |
+fix/vercel-analytics
 | [`vercel.test.ts`](../../tests/vercel.test.ts)     | Only a Vercel build includes the Web Analytics script URL. Both builds run in memory.                                                                                                                                                                                                                                                                  |
+
+| [`render.test.ts`](../../tests/render.test.ts)     | High keeps its four samples and resolves only colour. Partial shadow draws preserve previous depth and camera cuts replace the map immediately.                                                                                                                                                                                                        |
+main
 
 The corridor test is worth knowing about. It builds the actual scenery, triangle by triangle, and looks for anything between 0.25 m and 3 m above the road. It exists because grandstands once stood on the road at two circuits. If you move scenery, this is the test that will catch you.
 
@@ -88,7 +92,7 @@ The first two run in Node. The other three need the dev server and Chrome.
 
 ### Speed, in short
 
-On the target laptop (Ryzen 3 3200U, Vega 3, Chrome) at 1080p High, the average frame took 20.5 ms at Port Maren by day and 22.3 ms at Estadio Sol by night, where 60 frames a second needs 16.7 ms.
+Before the rendering changes, on the target laptop (Ryzen 3 3200U, Vega 3, Chrome) at 1080p High, the average frame took 20.5 ms at Port Maren by day and 22.3 ms at Estadio Sol by night, where 60 frames a second needs 16.7 ms.
 A steady 60 at that size has not been verified and rain has not been measured. How the figures were taken, and what to do about them, is in [performance](performance.md).
 
 ## What is not tested
