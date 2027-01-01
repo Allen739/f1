@@ -82,7 +82,7 @@ Start with the [architecture guide](docs/engineering/architecture.md), then read
 ## Where it stands
 
 - It is developed and tested in Chrome on Linux. Other browsers are untested.
-- The aim is 60 frames a second at 1080p on a Ryzen 3 3200U with Vega 3 graphics. High quality is not there yet: frames take 20 to 22 ms where 16.7 is needed, so the game lowers its own resolution to keep up. The [performance guide](docs/engineering/performance.md) has the numbers.
+- The aim is 60 frames a second at 1080p on a Ryzen 3 3200U with Vega 3 graphics. High took 20 to 22 ms per frame before the latest rendering changes. The [performance guide](docs/engineering/performance.md) explains how to check the 16.7 ms target with adaptive resolution off.
 - There is no multiplayer, and saved progress stays in your browser.
 
 ## Contributing

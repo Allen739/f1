@@ -19,14 +19,14 @@ A fixed target keeps decisions honest. Every visual feature has to justify its s
 
 ## Where it stands
 
-Measured at 1920 by 1080 on High with WebGL 2, over seven places around the lap:
+Baseline before the render target and car shader optimisations, at 1920 by 1080 on High with WebGL 2, over seven places around the lap:
 
 | Scene                | Average frame | Needed for 60 frames a second |
 | -------------------- | ------------: | ----------------------------: |
 | Port Maren by day    |       20.5 ms |                       16.7 ms |
 | Estadio Sol by night |       22.3 ms |                       16.7 ms |
 
-So **High does not hold 60 frames a second at full 1080p on the target laptop**. The game makes up the difference by lowering its own resolution, described [below](#the-picture-shrinks-before-the-frame-rate-does).
+**A steady 60 frames a second at full 1080p still needs verification on the target laptop.** When frames run late, the game lowers its own resolution as described [below](#the-picture-shrinks-before-the-frame-rate-does).
 
 These figures were taken while another program was also using the graphics chip. They are corrected for the chip's clock speed, but a clean run on a quiet laptop has not been done.
 
@@ -34,12 +34,16 @@ These figures were taken while another program was also using the graphics chip.
 
 Almost all of it is spent on the graphics chip, on working out the colour of each pixel. The number of triangles matters far less. Two parts stand out:
 
-- **Smooth edges take about a third of the frame.** The scene is drawn with four samples per pixel. It was kept because thin things such as fences, wires and wing edges shimmer badly without it.
+- **Smooth edges took about a third of the baseline frame.** The scene still uses four samples per pixel to keep fences, wires and wing edges from shimmering.
 - **Shadows used to cause a hitch.** Redrawing the scenery shadow map in one go showed up as a dropped frame every 20 metres. It is now spread over six frames.
 
 `node tools/measure/passes.mjs gl` prints the cost of each pass on your computer.
 
 ## How the cost is kept down
+
+### Resolve only the finished picture
+
+Three.js clears the scene when it starts drawing. An extra explicit clear on the WebGL 2 blit path would resolve the empty multisampled image before the race was drawn. Now the only resolve is the finished colour and alpha. Alpha already carries distance for the finishing pass, so no depth copy is needed. The individual samples can be discarded after the pass.
 
 ### One draw call per material, not per building
 
@@ -51,11 +55,13 @@ Shutters, railings, hedges and similar details live in separate meshes that are 
 
 ### Shadows are drawn only when they change
 
-The scenery does not move, so its shadow map is reused until the car has travelled 20 metres. The new map is drawn into a second texture over six frames, then swapped in. After a camera cut, there is no old map worth showing, so it is drawn at once. Cars get their own small map every frame.
+The scenery does not move, so its shadow map is reused until the car has travelled 20 metres. The new map is drawn into a second texture over six frames, then swapped in. Only the first frame clears that texture. After a camera cut, the whole map is drawn at once. Cars get their own small map every frame. Both kinds of map store only depth.
 
 ### Cars are drawn twice, to save time
 
 Car paint is the most expensive material in the game. The first pass lays down only the shape of every car. The second works out the paint, and only for the pixels that ended up in front. The same idea applies to the sky and the sea, which are drawn last so that nothing hidden is ever shaded.
+
+Rubber, fabric and paint use different coordinates in the same detail texture. The shader picks coordinates by material before sampling, cutting six lookups to two. Matte parts skip reflections. Cars and wet asphalt reuse the lamp lighting they already looked up for that pixel.
 
 ### Eight cars, one mesh
 

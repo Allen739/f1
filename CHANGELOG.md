@@ -6,6 +6,11 @@ The project has no numbered release yet (`package.json` says 0.0.0), so everythi
 
 ## Unreleased
 
+### 1 January 2027
+
+- The renderer skips an extra full-frame copy and shares texture reads in the car and wet road shaders. High keeps full resolution and four-sample antialiasing.
+- Fixed scenery shadows disappearing as the renderer built a map over six frames.
+
 ### 31 December 2026
 
 **Open the project up**
