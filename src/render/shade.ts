@@ -285,7 +285,7 @@ export function makeLight(maps: Maps) {
     return c;
   };
   /** What a polished surface sees: sky and clouds above, a dark uneven treeline, the road below, and after dark the lamps themselves. */
-  const mirrorAt = (R: N, w: N, soft: number) => {
+  const mirrorAt = (R: N, w: N, soft: number, lamps: N) => {
     const u = atan(R.z, R.x),
       line = grit(vec2(u.mul(0.62), 0.37), float(1))
         .w.mul(0.2)
@@ -299,7 +299,7 @@ export function makeLight(maps: Maps) {
         .mul(look.skyAmb.mul(0.5).add(look.sunCol.mul(look.sunOn).mul(0.12)));
     const c = mix(trees, skyAt(R, soft), smoothstep(line, line.add(0.05), R.y)).toVar();
     If(look.lamp.greaterThan(0.01), () => {
-      floorCol.addAssign(lampsAt(w).mul(0.09));
+      floorCol.addAssign(lamps.mul(0.09));
       const q = w.xz.add(R.xz.div(max(R.y, 0.1)).mul(11)),
         h = texture(maps.heads, q.sub(look.mapO).mul(look.mapS)).level(0).xyz;
       c.addAssign(

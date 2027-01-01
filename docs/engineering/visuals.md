@@ -159,7 +159,7 @@ The card resolves the 4 samples before this pass, so it reads a smooth picture a
 
 All three change at once.
 
-On the target laptop (Ryzen 3 3200U, Vega 3, Chrome) at 1080p High, the average frame took 20.5 ms at Port Maren by day and 22.3 ms at Estadio Sol by night, against the 16.7 ms that 60 frames a second needs. A steady 60 at that size has not been verified and the cost of rain has not been measured, so the game lowers its own resolution when frames run late: see [performance](performance.md).
+Before the rendering changes, on the target laptop (Ryzen 3 3200U, Vega 3, Chrome) at 1080p High, the average frame took 20.5 ms at Port Maren by day and 22.3 ms at Estadio Sol by night, against the 16.7 ms that 60 frames a second needs. A steady 60 at that size has not been verified and the cost of rain has not been measured, so the game lowers its own resolution when frames run late: see [performance](performance.md).
 
 `adapt()` in `main.ts` does the lowering while you drive. It looks at the mean of 30 frames, steps down when that passes 17.8 ms, and stops at 55% of the chosen size. It steps back up slowly, and more slowly each time that fails, so the picture does not pump. `?fixed` in the address turns it off for tests and screenshots.
 

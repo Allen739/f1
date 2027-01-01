@@ -19,6 +19,7 @@ const {
   Fn,
   fract,
   fwidth,
+  If,
   int,
   length,
   max,
@@ -173,7 +174,8 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
       rr = length(rim),
       turn = atan(rim.y, rim.x)
         .div(Math.PI * 2)
-        .add(0.5),
+        .add(0.5)
+        .toVar(),
       wall = tyre.mul(step(0.7, abs(F.x))),
       letterU = fract(turn.mul(2)).mul(1.7).sub(0.35),
       letterV = rr.sub(0.247).div(0.062);
@@ -198,12 +200,23 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
     Discard(isNum.greaterThan(0.5).and(mask.lessThan(0.5)));
     l.assign(mix(l, L2, mask.mul(isSp)));
 
+    // Rubber, suit and bodywork each use two samples of the same texture. Choose coordinates first.
+    // Only flat material tags make the choice, so neighbouring fragments still agree on the mip level.
+    const rubberUV = vec4(turn.mul(9), P.x.mul(2.4), turn.mul(1.2), P.x.mul(5)),
+      suitUV = vec4(P.xy.add(P.z).mul(vec2(3.1, 2.2)), P.x.add(P.z).mul(0.9), P.y.mul(1.7)),
+      paintUV = vec4(P.xz.mul(5.3).add(P.y.mul(3.1)), P.xz.mul(vec2(0.9, 0.55)).add(P.y)),
+      detail = select(
+        tyre.greaterThan(0.5),
+        rubberUV,
+        select(suit.greaterThan(0.5), suitUV, paintUV),
+      ).toVar(),
+      fine = grit(detail.xy).toVar(),
+      coarse = grit(detail.zw).toVar();
     // ---- what each material is like up close
-    const g = grit(vec2(turn.mul(9), P.x.mul(2.4))),
-      blur = smoothstep(3, 16, look.rush),
+    const blur = smoothstep(3, 16, look.rush),
       tread = tyre.mul(float(1).sub(wall));
-    const scuffs = grit(vec2(turn.mul(1.2), P.x.mul(5))).w;
-    l.assign(l.mul(mix(float(1), g.z.mul(0.7).add(0.62).mul(scuffs.mul(0.5).add(0.72)), tread))); // rolled-up rubber on the tread
+    const scuffs = coarse.w;
+    l.assign(l.mul(mix(float(1), fine.z.mul(0.7).add(0.62).mul(scuffs.mul(0.5).add(0.72)), tread))); // rolled-up rubber on the tread
     const ring = smoothstep(0.004, 0.001, abs(rr.sub(0.318)).sub(0.006)).mul(wall); // compound colour round the shoulder
     l.assign(mix(l, vec3(0.82, 0.62, 0.05), max(ring, inBand.mul(mix(mask, float(0.24), blur))).mul(0.92)));
     // carbon: a two-by-two twill whose threads catch the light one way and then the other
@@ -230,8 +243,8 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
     l.assign(mix(l, vec3(0.32, 0.33, 0.35), stud.mul(shell).mul(closer)));
     // race suit: folds and stitching rather than lacquer
     const fabric = suit.mul(select(hero.greaterThan(0.5), step(P.y, 1.56), step(P.y, 0.76))),
-      cloth = grit(P.xy.add(P.z).mul(vec2(3.1, 2.2))),
-      crease = grit(vec2(P.x.add(P.z).mul(0.9), P.y.mul(1.7)));
+      cloth = fine,
+      crease = coarse;
     l.assign(l.mul(mix(float(1), cloth.w.mul(0.34).add(0.72), fabric)));
     n.assign(
       normalize(
@@ -243,7 +256,7 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
         ),
       ),
     );
-    const dirt = grit(P.xz.mul(vec2(0.9, 0.55)).add(P.y)).w,
+    const dirt = coarse.w,
       low = smoothstep(0.42, 0.06, P.y).mul(body);
     l.assign(mix(l, vec3(0.085, 0.078, 0.07), low.mul(smoothstep(0.35, 0.8, dirt)).mul(0.4)));
 
@@ -267,17 +280,17 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
       nh = max(dot(n, H), 0);
     const hard = clamp(body.add(glass).add(metal.mul(0.8)).add(carbon.mul(0.55)).add(suit.sub(fabric)), 0, 1),
       coat = hard.mul(fres.mul(0.9).add(0.045).add(glass.mul(0.16))),
-      world = mirrorAt(R, W, 1.2).toVar();
+      lamps = lampsAt(W);
     const col = l
-        .mul(lightAt(W, n, sh, hollow))
+        .mul(lightAt(W, n, sh, hollow, lamps))
         .mul(mix(float(1), float(0.35), metal))
         .toVar(),
-      key = look.sunCol.mul(look.sunOn).mul(sh).add(lampsAt(W).mul(sh).mul(0.6)).toVar();
+      key = look.sunCol.mul(look.sunOn).mul(sh).add(lamps.mul(sh).mul(0.6)).toVar();
     // from the driver's seat a low sun behind would turn every flat face into a lamp, so what is right in front of your eyes catches less of it
     const squint = float(1).sub(look.inside.mul(smoothstep(3, 1.8, dist)).mul(0.93));
     key.mulAssign(squint);
     // flakes under the lacquer give paint its wide warm sheen; the lacquer on top gives a small hard sun
-    const flake = grit(P.xz.mul(5.3).add(P.y.mul(3.1))).z,
+    const flake = fine.z,
       sheen = pow(nh, 14)
         .mul(body)
         .mul(0.34)
@@ -294,8 +307,12 @@ export function carPaint({ light, carVertex, row, tag, uv }: Parts) {
         .mul(mix(float(1), flake.mul(1.5).add(0.3), closer.mul(body))),
     );
     col.addAssign(key.mul(pow(nh, 420)).mul(hard).mul(7));
-    col.addAssign(world.mul(coat).mul(hollow.mul(0.6).add(0.4)));
-    col.addAssign(world.mul(l).mul(metal).mul(1.15).mul(hollow));
+    // Matte surfaces have neither a clear coat nor a metal reflection.
+    If(hard.greaterThan(0), () => {
+      const world = mirrorAt(R, W, 1.2, lamps).toVar();
+      col.addAssign(world.mul(coat).mul(hollow.mul(0.6).add(0.4)));
+      col.addAssign(world.mul(l).mul(metal).mul(1.15).mul(hollow));
+    });
     col.mulAssign(mix(vec3(1, 1, 1), vec3(0.66, 0.62, 0.58), worn.mul(0.5).mul(body)));
     void third;
     void front;

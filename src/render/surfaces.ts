@@ -557,7 +557,7 @@ export function makeSurfaces(maps: Maps) {
               .add(0.03);
           col.mulAssign(mix(float(1), mix(float(0.62), float(0.42), pool), w));
           col.addAssign(
-            mirrorAt(R, W, 2.5)
+            mirrorAt(R, W, 2.5, lamps)
               .mul(F)
               .mul(mix(float(0.55), float(1), pool))
               .mul(w),
