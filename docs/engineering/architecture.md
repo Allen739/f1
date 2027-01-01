@@ -4,7 +4,9 @@ How the code is divided, what may depend on what, and what happens from page loa
 
 [Back to the documentation hub](../README.md)
 
-Aftergrid is a TypeScript program for the browser. It has one dependency at run time, [Three.js](https://threejs.org), and one entry point, [`main.ts`](../../src/main.ts). There is no server and no account: a build is a folder of static files.
+Aftergrid is a TypeScript game for the browser. It uses [Three.js](https://threejs.org) for rendering and starts in [`main.ts`](../../src/main.ts). The game runs from static files without a backend or a player account.
+
+Only production builds made with `VERCEL=1` load Vercel Web Analytics. Enable Web Analytics in the Vercel project before deploying. For other hosts, build without `VERCEL` so the browser never requests `/_vercel/insights/script.js`.
 
 ## The rule that shapes everything
 

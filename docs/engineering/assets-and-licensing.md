@@ -52,17 +52,18 @@ Please keep it that way. Do not add a real team, driver, sponsor, circuit or car
 
 ## Libraries
 
-Only Three.js is part of the game that players load. The rest are used to build and test it.
+All builds include Three.js. Vercel builds also include the Web Analytics client. The remaining packages are used to build and test the game.
 
-| Package                                                            | Version installed | Licence    | Used for                              |
-| ------------------------------------------------------------------ | ----------------- | ---------- | ------------------------------------- |
-| [`three`](https://www.npmjs.com/package/three)                     | 0.188.0           | MIT        | Drawing. The one run-time dependency. |
-| [`vite`](https://www.npmjs.com/package/vite)                       | 8.4.6             | MIT        | Dev server and build                  |
-| [`typescript`](https://www.npmjs.com/package/typescript)           | 7.1.2             | Apache-2.0 | Type checking                         |
-| [`prettier`](https://www.npmjs.com/package/prettier)               | 3.10.3            | MIT        | Formatting                            |
-| [`playwright-core`](https://www.npmjs.com/package/playwright-core) | 1.66.1            | Apache-2.0 | Driving Chrome for tests and tools    |
-| [`@types/three`](https://www.npmjs.com/package/@types/three)       | 0.188.0           | MIT        | Types                                 |
-| [`@types/node`](https://www.npmjs.com/package/@types/node)         | 26.6.12           | MIT        | Types                                 |
+| Package                                                                | Version installed | Licence    | Used for                           |
+| ---------------------------------------------------------------------- | ----------------- | ---------- | ---------------------------------- |
+| [`three`](https://www.npmjs.com/package/three)                         | 0.188.0           | MIT        | Drawing                            |
+| [`@vercel/analytics`](https://www.npmjs.com/package/@vercel/analytics) | 2.0.1             | MIT        | Page views on Vercel               |
+| [`vite`](https://www.npmjs.com/package/vite)                           | 8.4.6             | MIT        | Dev server and build               |
+| [`typescript`](https://www.npmjs.com/package/typescript)               | 7.1.2             | Apache-2.0 | Type checking                      |
+| [`prettier`](https://www.npmjs.com/package/prettier)                   | 3.10.3            | MIT        | Formatting                         |
+| [`playwright-core`](https://www.npmjs.com/package/playwright-core)     | 1.66.1            | Apache-2.0 | Driving Chrome for tests and tools |
+| [`@types/three`](https://www.npmjs.com/package/@types/three)           | 0.188.0           | MIT        | Types                              |
+| [`@types/node`](https://www.npmjs.com/package/@types/node)             | 26.6.12           | MIT        | Types                              |
 
 These bring packages of their own. Most are MIT. The others are:
 

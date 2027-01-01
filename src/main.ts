@@ -55,8 +55,8 @@ import { Touch } from './ui/touch.ts';
 import { attachProbe, refreshProbe, type ProbeParts } from './probe.ts';
 import { inject } from '@vercel/analytics';
 
-// Initialize Vercel Analytics
-inject();
+// Other static hosts don't serve the Vercel Analytics script.
+if (import.meta.env.PROD && import.meta.env.VERCEL_BUILD) inject();
 
 const query = new URLSearchParams(location.search),
   canvas = document.querySelector('canvas')!,
